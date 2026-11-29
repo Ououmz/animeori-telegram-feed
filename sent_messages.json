@@ -30,7 +30,7 @@
   "ao-ashi-2.RaLLQ-9": {
     "message_id": 3317,
     "logo_key": "ao ashi 2",
-    "logo_sig": "1|",
+    "logo_sig": "0|https://i.ibb.co/84tSdVF0/Senza-titolo-551-20261129120938.png",
     "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYCAIASk1RwtCVw.jpg",
     "has_banner": true
   },
@@ -326,6 +326,20 @@
     "logo_key": "super cube",
     "logo_sig": "0|https://i.ibb.co/3yR1WLPP/Senza-titolo-492-20261125203105.png",
     "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYEFQHlU9RwtCVw.jpg",
+    "has_banner": true
+  },
+  "tank-chair-ita.hnz4o-9": {
+    "message_id": 3326,
+    "logo_key": "tank chair",
+    "logo_sig": "0|https://i.ibb.co/qPJ5818/Tank-Chair-logo-svg.png",
+    "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYERYCDIBRxFcVw.jpg",
+    "has_banner": true
+  },
+  "tank-chair.61EWe-9": {
+    "message_id": 3325,
+    "logo_key": "tank chair",
+    "logo_sig": "0|https://i.ibb.co/qPJ5818/Tank-Chair-logo-svg.png",
+    "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYERYCDIBRxFcVw.jpg",
     "has_banner": true
   },
   "the-all-devouring-whale-homecoming-ita.ZPe5V-5": {
