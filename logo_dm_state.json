@@ -25,6 +25,7 @@
     "maken-ki! secret training",
     "me and older brother yu",
     "mercedes and the waning moon: the dungeoneering feats of a discarded vampire aristocrat",
+    "mob-gao reijou: otome game sekai no akuyaku reijou ni tensei shita noni doushite kou natta",
     "mobile suit gundam: hathaway - the sorcery of nymph circe",
     "mononoke the movie: chapter iii - the curse of the serpent",
     "monster strike: mera×death - shinigami to boku no ijou na koi",
@@ -326,6 +327,11 @@
       "key": "zombie no afureta sekai de ore dake ga osowarenai",
       "title": "zombie no afureta sekai de ore dake ga osowarenai",
       "message_id": 475
+    },
+    {
+      "key": "mob-gao reijou: otome game sekai no akuyaku reijou ni tensei shita noni doushite kou natta",
+      "title": "mob-gao reijou: otome game sekai no akuyaku reijou ni tensei shita noni doushite kou natta",
+      "message_id": 476
     }
   ]
 }
