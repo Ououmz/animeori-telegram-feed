@@ -13,6 +13,7 @@
     "fairy tail movie 1: houou no miko - hajimari no asa",
     "gacha girls corps",
     "ghost meets gal!",
+    "he does a body good",
     "il gatto con gli stivali in giro per il mondo",
     "inherit the winds",
     "io sono teppei!",
@@ -332,6 +333,11 @@
       "key": "mob-gao reijou: otome game sekai no akuyaku reijou ni tensei shita noni doushite kou natta",
       "title": "mob-gao reijou: otome game sekai no akuyaku reijou ni tensei shita noni doushite kou natta",
       "message_id": 476
+    },
+    {
+      "key": "he does a body good",
+      "title": "he does a body good",
+      "message_id": 477
     }
   ]
 }
