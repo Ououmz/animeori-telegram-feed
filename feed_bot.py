@@ -20,6 +20,10 @@ STATE_FILE = "seen_episodes.json"
 CUSTOM_LOGOS_FILE = "custom_logos.json"
 DM_STATE_FILE = "logo_dm_state.json"
 SENT_MESSAGES_FILE = "sent_messages.json"
+LOGO_RETRY_FILE = "logo_retry_state.json"
+
+MAX_AUTO_RETRY_ATTEMPTS = 24
+MAX_AUTO_RETRIES_PER_RUN = 6
 
 HEADERS = {
     "User-Agent": (
@@ -122,6 +126,74 @@ def get_logo_signature(logo_key: str, custom_logos: dict[str, dict]) -> str:
     fanart_flag = bool(entry.get("fanart", False))
     url_val = str(entry.get("url") or "").strip()
     return f"{int(fanart_flag)}|{url_val}"
+
+
+def load_logo_retry_state() -> dict[str, dict]:
+    if not os.path.exists(LOGO_RETRY_FILE):
+        return {}
+    try:
+        with open(LOGO_RETRY_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            result: dict[str, dict] = {}
+            for k, v in data.items():
+                key = str(k).strip().lower()
+                if key and isinstance(v, dict):
+                    result[key] = {
+                        "attempts": int(v.get("attempts") or 0),
+                        "last_error": str(v.get("last_error") or "").strip(),
+                        "last_checked_ts": float(v.get("last_checked_ts") or 0.0),
+                        "sample_ep": v.get("sample_ep") if isinstance(v.get("sample_ep"), dict) else {},
+                        "title": str(v.get("title") or key).strip(),
+                    }
+            return result
+    except Exception as exc:
+        print(f"[logo_retry_state.json] Errore lettura: {exc}")
+    return {}
+
+
+def save_logo_retry_state(retry_state: dict[str, dict]) -> None:
+    ordered = {k: retry_state[k] for k in sorted(retry_state.keys())}
+    with open(LOGO_RETRY_FILE, "w", encoding="utf-8") as f:
+        json.dump(ordered, f, indent=2, ensure_ascii=False)
+
+
+def record_logo_failure(
+    retry_state: dict[str, dict],
+    retry_dirty: list[bool],
+    cache_key: str,
+    title: str,
+    ep: dict,
+    reason: str,
+) -> None:
+    prev = retry_state.get(cache_key) or {}
+    attempts = int(prev.get("attempts") or 0) + 1
+    compact_ep = {}
+    for k in ("id", "hash", "title", "tvdb_id", "tvdbId", "thetvdb_id", "tvdb", "tmdb_id", "tmdbId", "tmdb", "show_id", "series_id"):
+        if k in ep and ep[k] is not None:
+            compact_ep[k] = ep[k]
+    for sub in ("show", "series", "anime", "ids"):
+        if isinstance(ep.get(sub), dict):
+            compact_ep[sub] = ep[sub]
+
+    retry_state[cache_key] = {
+        "attempts": attempts,
+        "last_error": reason[:240],
+        "last_checked_ts": time.time(),
+        "sample_ep": compact_ep or (prev.get("sample_ep") or {}),
+        "title": title.strip() or prev.get("title") or cache_key,
+    }
+    retry_dirty[0] = True
+
+
+def clear_logo_failure(
+    retry_state: dict[str, dict],
+    retry_dirty: list[bool],
+    cache_key: str,
+) -> None:
+    if cache_key in retry_state:
+        del retry_state[cache_key]
+        retry_dirty[0] = True
 
 
 def load_dm_state() -> dict:
@@ -355,19 +427,26 @@ def extract_extra_tags(ep: dict) -> list[str]:
     return tags
 
 
-def download_rgba_image(url: str) -> Image.Image | None:
+def download_rgba_image(url: str, retries: int = 3) -> tuple[Image.Image | None, str]:
     if not url:
-        return None
-    try:
-        r = requests.get(url, headers=HEADERS, timeout=20)
-        r.raise_for_status()
-        img = Image.open(BytesIO(r.content)).convert("RGBA")
-        if img.width < 20 or img.height < 10:
-            return None
-        return img
-    except Exception as exc:
-        print(f"Errore download immagine logo ({url}): {exc}")
-        return None
+        return None, "URL vuoto"
+    last_err = ""
+    for attempt in range(1, retries + 1):
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=25)
+            r.raise_for_status()
+            img = Image.open(BytesIO(r.content)).convert("RGBA")
+            if img.width < 20 or img.height < 10:
+                msg = f"Dimensioni troppo piccole ({img.width}x{img.height})"
+                print(f"[Logo] {msg} per {url}")
+                return None, msg
+            return img, ""
+        except Exception as exc:
+            last_err = str(exc)
+            print(f"[Logo] Tentativo {attempt}/{retries} fallito per ({url}): {exc}")
+            if attempt < retries:
+                time.sleep(1.5 * attempt)
+    return None, last_err or "Errore download"
 
 
 def extract_fanart_show_id(ep: dict) -> str:
@@ -402,15 +481,17 @@ def extract_fanart_show_id(ep: dict) -> str:
     return ""
 
 
-def fetch_from_fanart_tv(ep: dict, query_title: str) -> Image.Image | None:
+def fetch_from_fanart_tv(ep: dict, query_title: str) -> tuple[Image.Image | None, str]:
     if not FANART_API_KEY:
-        print(f"[Fanart.tv] FANART_API_KEY assente per '{query_title}'")
-        return None
+        msg = "FANART_API_KEY assente"
+        print(f"[Fanart.tv] {msg} per '{query_title}'")
+        return None, msg
 
     show_id = extract_fanart_show_id(ep)
     if not show_id:
-        print(f"[Fanart.tv] Nessun ID serie trovato nel feed per '{query_title}' (chiavi: {list(ep.keys())})")
-        return None
+        msg = "Nessun ID serie nel feed"
+        print(f"[Fanart.tv] {msg} per '{query_title}' (chiavi: {list(ep.keys())})")
+        return None, msg
 
     try:
         url = f"https://webservice.fanart.tv/v3/tv/{show_id}"
@@ -421,8 +502,9 @@ def fetch_from_fanart_tv(ep: dict, query_title: str) -> Image.Image | None:
             timeout=20,
         )
         if resp.status_code != 200:
-            print(f"[Fanart.tv] HTTP {resp.status_code} per '{query_title}' (ID {show_id})")
-            return None
+            msg = f"HTTP {resp.status_code}"
+            print(f"[Fanart.tv] {msg} per '{query_title}' (ID {show_id})")
+            return None, msg
 
         data = resp.json()
 
@@ -450,17 +532,22 @@ def fetch_from_fanart_tv(ep: dict, query_title: str) -> Image.Image | None:
 
         candidates.sort(key=lambda item: (item[0], item[1]))
 
+        last_dl_err = ""
         for _, _, lang_label, logo_url in candidates:
-            logo_img = download_rgba_image(logo_url)
+            logo_img, dl_err = download_rgba_image(logo_url, retries=3)
             if logo_img is not None:
                 print(f"[Fanart.tv] Logo (lang={lang_label}) trovato per '{query_title}' (ID {show_id})")
-                return logo_img
+                return logo_img, ""
+            if dl_err:
+                last_dl_err = dl_err
 
-        print(f"[Fanart.tv] Nessun logo valido in hdtvlogo/clearlogo per '{query_title}' (ID {show_id})")
+        msg = last_dl_err or "Nessun logo valido in hdtvlogo/clearlogo"
+        print(f"[Fanart.tv] {msg} per '{query_title}' (ID {show_id})")
+        return None, msg
     except Exception as exc:
-        print(f"[Fanart.tv] Errore per '{query_title}' (ID {show_id}): {exc}")
-
-    return None
+        msg = str(exc)
+        print(f"[Fanart.tv] Errore per '{query_title}' (ID {show_id}): {msg}")
+        return None, msg
 
 
 def get_anime_logo(
@@ -469,13 +556,17 @@ def get_anime_logo(
     logo_cache: dict[str, Image.Image | None],
     custom_logos: dict[str, dict],
     custom_logos_dirty: list[bool],
+    *,
+    force_refresh: bool = False,
+    retry_state: dict[str, dict] | None = None,
+    retry_dirty: list[bool] | None = None,
 ) -> Image.Image | None:
     query_title = clean_title_for_logo(title)
     cache_key = query_title.strip().lower()
     if not cache_key:
         return None
 
-    if cache_key in logo_cache:
+    if not force_refresh and cache_key in logo_cache:
         cached = logo_cache[cache_key]
         return cached.copy() if cached is not None else None
 
@@ -488,20 +579,27 @@ def get_anime_logo(
     custom_url = str(entry.get("url") or "").strip()
 
     if not fanart_enabled and custom_url:
-        logo_img = download_rgba_image(custom_url)
+        logo_img, dl_err = download_rgba_image(custom_url, retries=3)
         if logo_img is not None:
             print(f"[custom_logos.json] Logo custom caricato per '{query_title}'")
+            if retry_state is not None and retry_dirty is not None:
+                clear_logo_failure(retry_state, retry_dirty, cache_key)
             logo_cache[cache_key] = logo_img.copy()
             return logo_img
-        print(f"[custom_logos.json] URL custom non valido per '{query_title}': {custom_url}")
+        err_msg = f"URL custom non valido ({dl_err})"
+        print(f"[custom_logos.json] {err_msg} per '{query_title}': {custom_url}")
+        if retry_state is not None and retry_dirty is not None:
+            record_logo_failure(retry_state, retry_dirty, cache_key, query_title, ep, err_msg)
         logo_cache[cache_key] = None
         return None
 
-    logo_img = fetch_from_fanart_tv(ep, query_title)
+    logo_img, fanart_err = fetch_from_fanart_tv(ep, query_title)
     if logo_img is not None:
         if is_new_entry or not fanart_enabled:
             custom_logos[cache_key] = {"fanart": True, "url": custom_url}
             custom_logos_dirty[0] = True
+        if retry_state is not None and retry_dirty is not None:
+            clear_logo_failure(retry_state, retry_dirty, cache_key)
         logo_cache[cache_key] = logo_img.copy()
         return logo_img
 
@@ -510,8 +608,80 @@ def get_anime_logo(
         custom_logos_dirty[0] = True
         print(f"[custom_logos.json] Aggiunto '{cache_key}' (fanart=false) in attesa di URL")
 
+    if retry_state is not None and retry_dirty is not None:
+        record_logo_failure(retry_state, retry_dirty, cache_key, query_title, ep, fanart_err or "Logo non caricato")
+
     logo_cache[cache_key] = None
     return None
+
+
+def auto_repair_failed_logos(
+    episodes: list[dict],
+    retry_state: dict[str, dict],
+    retry_dirty: list[bool],
+    logo_cache: dict[str, Image.Image | None],
+    custom_logos: dict[str, dict],
+    custom_logos_dirty: list[bool],
+    updated_logo_keys: set[str],
+) -> None:
+    if not retry_state:
+        return
+
+    latest_ep_by_key: dict[str, dict] = {}
+    for ep in episodes:
+        t = str(ep.get("title") or "").strip()
+        k = get_logo_key(t)
+        if k and k not in latest_ep_by_key:
+            latest_ep_by_key[k] = ep
+
+    now = time.time()
+    eligible: list[tuple[float, str, dict]] = []
+
+    for key, info in retry_state.items():
+        attempts = int(info.get("attempts") or 0)
+        if attempts >= MAX_AUTO_RETRY_ATTEMPTS:
+            continue
+
+        last_ts = float(info.get("last_checked_ts") or 0.0)
+        # Backoff progressivo: minimo 15 min, poi 30 min, poi 60 min
+        min_interval = 900.0 if attempts <= 2 else (1800.0 if attempts <= 6 else 3600.0)
+        if last_ts > 0 and (now - last_ts) < min_interval:
+            continue
+
+        ep_ctx = latest_ep_by_key.get(key) or (info.get("sample_ep") if isinstance(info.get("sample_ep"), dict) else {})
+        title_ctx = str((ep_ctx or {}).get("title") or info.get("title") or key).strip()
+        eligible.append((last_ts, key, {"ep": ep_ctx or {}, "title": title_ctx}))
+
+    eligible.sort(key=lambda x: x[0])
+    checked = 0
+
+    for _, key, ctx in eligible:
+        if checked >= MAX_AUTO_RETRIES_PER_RUN:
+            break
+        checked += 1
+        title_ctx = ctx["title"]
+        ep_ctx = ctx["ep"]
+
+        prev_sig = get_logo_signature(key, custom_logos)
+        logo_img = get_anime_logo(
+            ep_ctx,
+            title_ctx,
+            logo_cache,
+            custom_logos,
+            custom_logos_dirty,
+            force_refresh=True,
+            retry_state=retry_state,
+            retry_dirty=retry_dirty,
+        )
+        new_sig = get_logo_signature(key, custom_logos)
+
+        if logo_img is not None:
+            print(f"[Auto-Repair] Logo recuperato automaticamente per '{key}'")
+            if new_sig != prev_sig or key in retry_state:
+                updated_logo_keys.add(key)
+            clear_logo_failure(retry_state, retry_dirty, key)
+        else:
+            print(f"[Auto-Repair] Tentativo fallito per '{key}': {retry_state.get(key, {}).get('last_error', '')}")
 
 
 def format_caption(ep: dict) -> str:
@@ -883,6 +1053,8 @@ def build_banner_image(
     logo_cache: dict[str, Image.Image | None],
     custom_logos: dict[str, dict],
     custom_logos_dirty: list[bool],
+    retry_state: dict[str, dict] | None = None,
+    retry_dirty: list[bool] | None = None,
 ) -> bytes | None:
     if not photo_url:
         return None
@@ -896,7 +1068,15 @@ def build_banner_image(
         seed = _seed_from_title(clean_title_for_logo(title) or title)
 
         dominant_rgb, accent_rgb, light_theme = extract_palette(src_img)
-        logo_img = get_anime_logo(ep, title, logo_cache, custom_logos, custom_logos_dirty)
+        logo_img = get_anime_logo(
+            ep,
+            title,
+            logo_cache,
+            custom_logos,
+            custom_logos_dirty,
+            retry_state=retry_state,
+            retry_dirty=retry_dirty,
+        )
         logo_primary_rgb, logo_secondary_rgb = extract_logo_colors(logo_img, accent_rgb)
 
         canvas_rgba = build_dynamic_backdrop(
@@ -1018,6 +1198,8 @@ def process_dm_replies(
     custom_logos_dirty: list[bool],
     dm_state_dirty: list[bool],
     updated_logo_keys: set[str],
+    retry_state: dict[str, dict] | None = None,
+    retry_dirty: list[bool] | None = None,
 ) -> None:
     if not ADMIN_CHAT_ID:
         return
@@ -1077,6 +1259,8 @@ def process_dm_replies(
             for key, logo_url in kv_pairs:
                 custom_logos[key] = {"fanart": False, "url": logo_url}
                 updated_logo_keys.add(key)
+                if retry_state is not None and retry_dirty is not None:
+                    clear_logo_failure(retry_state, retry_dirty, key)
                 updated_items.append(f"• <code>{html.escape(key)}</code> → {html.escape(logo_url)}")
                 print(f"[DM] Salvato logo per '{key}' -> {logo_url}")
 
@@ -1110,6 +1294,8 @@ def process_dm_replies(
 
         custom_logos[key] = {"fanart": False, "url": logo_url}
         updated_logo_keys.add(key)
+        if retry_state is not None and retry_dirty is not None:
+            clear_logo_failure(retry_state, retry_dirty, key)
         custom_logos_dirty[0] = True
         dm_state_dirty[0] = True
 
@@ -1189,6 +1375,8 @@ def send_telegram_item(
     logo_cache: dict[str, Image.Image | None],
     custom_logos: dict[str, dict],
     custom_logos_dirty: list[bool],
+    retry_state: dict[str, dict] | None = None,
+    retry_dirty: list[bool] | None = None,
 ) -> tuple[bool, int | None, str, bool]:
     raw_title = str(ep.get("title") or "Nuovo episodio").strip()
     caption = format_caption(ep)
@@ -1197,7 +1385,16 @@ def send_telegram_item(
     logo_key = get_logo_key(raw_title)
     api_base = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
-    banner_bytes = build_banner_image(ep, photo_url, raw_title, logo_cache, custom_logos, custom_logos_dirty)
+    banner_bytes = build_banner_image(
+        ep,
+        photo_url,
+        raw_title,
+        logo_cache,
+        custom_logos,
+        custom_logos_dirty,
+        retry_state=retry_state,
+        retry_dirty=retry_dirty,
+    )
     if banner_bytes:
         resp = telegram_post_with_retry(
             f"{api_base}/sendPhoto",
@@ -1246,8 +1443,19 @@ def edit_telegram_banner(
     logo_cache: dict[str, Image.Image | None],
     custom_logos: dict[str, dict],
     custom_logos_dirty: list[bool],
+    retry_state: dict[str, dict] | None = None,
+    retry_dirty: list[bool] | None = None,
 ) -> bool:
-    banner_bytes = build_banner_image(ep, photo_url, title, logo_cache, custom_logos, custom_logos_dirty)
+    banner_bytes = build_banner_image(
+        ep,
+        photo_url,
+        title,
+        logo_cache,
+        custom_logos,
+        custom_logos_dirty,
+        retry_state=retry_state,
+        retry_dirty=retry_dirty,
+    )
     if not banner_bytes:
         return False
 
@@ -1288,6 +1496,8 @@ def refresh_existing_messages(
     logo_cache: dict[str, Image.Image | None],
     custom_logos: dict[str, dict],
     custom_logos_dirty: list[bool],
+    retry_state: dict[str, dict] | None = None,
+    retry_dirty: list[bool] | None = None,
 ) -> None:
     if not sent_messages:
         return
@@ -1327,7 +1537,17 @@ def refresh_existing_messages(
         raw_title = str(ep.get("title") or msg_logo_key).strip()
         message_id = int(info["message_id"])
 
-        if edit_telegram_banner(message_id, ep, effective_photo_url, raw_title, logo_cache, custom_logos, custom_logos_dirty):
+        if edit_telegram_banner(
+            message_id,
+            ep,
+            effective_photo_url,
+            raw_title,
+            logo_cache,
+            custom_logos,
+            custom_logos_dirty,
+            retry_state=retry_state,
+            retry_dirty=retry_dirty,
+        ):
             info["photo_url"] = effective_photo_url
             info["logo_sig"] = get_logo_signature(msg_logo_key, custom_logos)
             sent_messages_dirty[0] = True
@@ -1351,9 +1571,19 @@ def main() -> None:
     dm_state_dirty = [False]
     sent_messages = load_sent_messages()
     sent_messages_dirty = [False]
+    retry_state = load_logo_retry_state()
+    retry_dirty = [False]
     updated_logo_keys: set[str] = set()
 
-    process_dm_replies(dm_state, custom_logos, custom_logos_dirty, dm_state_dirty, updated_logo_keys)
+    process_dm_replies(
+        dm_state,
+        custom_logos,
+        custom_logos_dirty,
+        dm_state_dirty,
+        updated_logo_keys,
+        retry_state=retry_state,
+        retry_dirty=retry_dirty,
+    )
 
     res = requests.get(FEED_URL, headers=HEADERS, timeout=30)
     res.raise_for_status()
@@ -1366,16 +1596,35 @@ def main() -> None:
     else:
         episodes = []
 
+    all_feed_dicts = [ep for ep in episodes if isinstance(ep, dict)]
+    logo_cache: dict[str, Image.Image | None] = {}
+
+    auto_repair_failed_logos(
+        all_feed_dicts,
+        retry_state,
+        retry_dirty,
+        logo_cache,
+        custom_logos,
+        custom_logos_dirty,
+        updated_logo_keys,
+    )
+
     ordered_episodes = order_episodes_chronologically(episodes)
     seen = load_seen()
-    logo_cache: dict[str, Image.Image | None] = {}
     new_sent = 0
 
     for ep in ordered_episodes:
         ep_id = str(ep.get("id") or ep.get("hash") or "").strip()
         if not ep_id or ep_id in seen:
             continue
-        ok, mid, logo_key, has_banner = send_telegram_item(ep, logo_cache, custom_logos, custom_logos_dirty)
+        ok, mid, logo_key, has_banner = send_telegram_item(
+            ep,
+            logo_cache,
+            custom_logos,
+            custom_logos_dirty,
+            retry_state=retry_state,
+            retry_dirty=retry_dirty,
+        )
         if ok:
             seen.add(ep_id)
             new_sent += 1
@@ -1391,13 +1640,15 @@ def main() -> None:
             time.sleep(1.5)
 
     refresh_existing_messages(
-        [ep for ep in episodes if isinstance(ep, dict)],
+        all_feed_dicts,
         sent_messages,
         sent_messages_dirty,
         updated_logo_keys,
         logo_cache,
         custom_logos,
         custom_logos_dirty,
+        retry_state=retry_state,
+        retry_dirty=retry_dirty,
     )
 
     preview_items: list = []
@@ -1412,7 +1663,15 @@ def main() -> None:
             continue
         preview_title = str(item.get("title") or "").strip()
         if preview_title:
-            get_anime_logo(item, preview_title, logo_cache, custom_logos, custom_logos_dirty)
+            get_anime_logo(
+                item,
+                preview_title,
+                logo_cache,
+                custom_logos,
+                custom_logos_dirty,
+                retry_state=retry_state,
+                retry_dirty=retry_dirty,
+            )
 
     notify_missing_custom_logos(dm_state, custom_logos, dm_state_dirty)
 
@@ -1424,6 +1683,9 @@ def main() -> None:
 
     if sent_messages_dirty[0]:
         save_sent_messages(sent_messages)
+
+    if retry_dirty[0]:
+        save_logo_retry_state(retry_state)
 
     if new_sent > 0:
         save_seen(seen)
