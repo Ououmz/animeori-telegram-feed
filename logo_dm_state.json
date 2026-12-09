@@ -32,6 +32,7 @@
     "multi-mind mayhem",
     "murciélago",
     "my sword saint master is too cute to live with!",
+    "no doubt in us 2",
     "ojisan and marshmallow episode 13: hige-san and marshmallow",
     "panda! go panda!",
     "puella magi yotsugi☆peace",
@@ -326,6 +327,11 @@
       "key": "zombie no afureta sekai de ore dake ga osowarenai",
       "title": "zombie no afureta sekai de ore dake ga osowarenai",
       "message_id": 532
+    },
+    {
+      "key": "no doubt in us 2",
+      "title": "no doubt in us 2",
+      "message_id": 533
     }
   ]
 }
