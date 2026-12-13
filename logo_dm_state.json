@@ -6,6 +6,7 @@
     "code geass: akito the exiled - to beloved ones",
     "continuavano a chiamarlo il gatto con gli stivali",
     "darker than black: kuro no keiyakusha - sakura no hana no mankai no shita",
+    "demvamps",
     "dengeki daisy",
     "detective conan: the counterfeit case of ultra 30",
     "disney twisted-wonderland the animation: episode of savanaclaw",
@@ -332,6 +333,11 @@
       "key": "no doubt in us 2",
       "title": "no doubt in us 2",
       "message_id": 533
+    },
+    {
+      "key": "demvamps",
+      "title": "demvamps",
+      "message_id": 534
     }
   ]
 }
