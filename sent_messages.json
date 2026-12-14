@@ -636,6 +636,13 @@
     "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYDMuKAImRxFcVw0G.jpg",
     "has_banner": true
   },
+  "im-a-witch-whos-crush-requested-a-love-potion.AGegB-11": {
+    "message_id": 3753,
+    "logo_key": "hello, i am a witch and my crush wants me to make a love potion!",
+    "logo_sig": "1|",
+    "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYDMuKAImRxFcVw0G.jpg",
+    "has_banner": true
+  },
   "im-a-witch-whos-crush-requested-a-love-potion.AGegB-9": {
     "message_id": 3426,
     "logo_key": "hello, i am a witch and my crush wants me to make a love potion!",
@@ -1058,6 +1065,13 @@
   },
   "psyren.3pGZY-7": {
     "message_id": 3654,
+    "logo_key": "psyren",
+    "logo_sig": "0|https://i.ibb.co/6cvDDLCN/Senza-titolo-638-20261207201141.png",
+    "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYEEZCj89RwtCVw.jpg",
+    "has_banner": true
+  },
+  "psyren.3pGZY-8": {
+    "message_id": 3754,
     "logo_key": "psyren",
     "logo_sig": "0|https://i.ibb.co/6cvDDLCN/Senza-titolo-638-20261207201141.png",
     "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYEEZCj89RwtCVw.jpg",
