@@ -27,6 +27,7 @@
     "magical buffs: the support caster is stronger than he realized!",
     "maken-ki! secret training",
     "me and older brother yu",
+    "mercedes and the waning moon",
     "mercedes and the waning moon: the dungeoneering feats of a discarded vampire aristocrat",
     "mob-gao reijou: otome game sekai no akuyaku reijou ni tensei shita noni doushite kou natta",
     "mobile suit gundam: hathaway - the sorcery of nymph circe",
@@ -41,6 +42,7 @@
     "panda! go panda!",
     "puella magi yotsugi☆peace",
     "red riding hood: a detective story",
+    "reincarnated in a world of roleplaying game dan-katsu a gamer starts a new game of \"advices to progress through the dungeon\"",
     "reincarnation in the game world dankatsu: game addict plays \"encouragement for job hunting in dungeons\" from a \"new game\"",
     "seeing double",
     "shin no seijo de aru watashi wa tsuihou saremashita. dakara kono kuni wa mou owari desu",
@@ -48,7 +50,10 @@
     "si alza il vento",
     "spirit circle",
     "sss-class revival hunter",
+    "star gate",
+    "the diary of a middle-aged sage's carefree life in another world",
     "the eternal fool's words of wisdom",
+    "the eternal fool's words of wisdom: a pawsitively fantastic adventure",
     "the final-boss prince is somehow obsessed with the chubby villainess: reincarnated me",
     "the fledgling demon lord's starter shop",
     "the guy she was interested in wasn't a guy at all",
@@ -351,6 +356,31 @@
       "key": "huo wang",
       "title": "huo wang",
       "message_id": 539
+    },
+    {
+      "key": "mercedes and the waning moon",
+      "title": "mercedes and the waning moon",
+      "message_id": 540
+    },
+    {
+      "key": "reincarnated in a world of roleplaying game dan-katsu a gamer starts a new game of \"advices to progress through the dungeon\"",
+      "title": "reincarnated in a world of roleplaying game dan-katsu a gamer starts a new game of \"advices to progress through the dungeon\"",
+      "message_id": 541
+    },
+    {
+      "key": "star gate",
+      "title": "star gate",
+      "message_id": 542
+    },
+    {
+      "key": "the diary of a middle-aged sage's carefree life in another world",
+      "title": "the diary of a middle-aged sage's carefree life in another world",
+      "message_id": 543
+    },
+    {
+      "key": "the eternal fool's words of wisdom: a pawsitively fantastic adventure",
+      "title": "the eternal fool's words of wisdom: a pawsitively fantastic adventure",
+      "message_id": 544
     }
   ]
 }
