@@ -1,6 +1,7 @@
 {
   "last_update_id": 669139756,
   "requested_keys": [
+    "because i, the true saint, was banished, that country is done for!",
     "code geass: akito the exiled - the wyvern arrives",
     "code geass: akito the exiled - the wyvern divided",
     "code geass: akito the exiled - to beloved ones",
@@ -11,8 +12,10 @@
     "detective conan: the counterfeit case of ultra 30",
     "disney twisted-wonderland the animation: episode of savanaclaw",
     "fairy tail movie 1: houou no miko - hajimari no asa",
+    "gacha girl corps",
     "gacha girls corps",
     "he does a body good",
+    "huo wang",
     "il gatto con gli stivali in giro per il mondo",
     "inherit the winds",
     "io sono teppei!",
@@ -333,6 +336,21 @@
       "key": "no doubt in us 2",
       "title": "no doubt in us 2",
       "message_id": 533
+    },
+    {
+      "key": "because i, the true saint, was banished, that country is done for!",
+      "title": "because i, the true saint, was banished, that country is done for!",
+      "message_id": 537
+    },
+    {
+      "key": "gacha girl corps",
+      "title": "gacha girl corps",
+      "message_id": 538
+    },
+    {
+      "key": "huo wang",
+      "title": "huo wang",
+      "message_id": 539
     }
   ]
 }
