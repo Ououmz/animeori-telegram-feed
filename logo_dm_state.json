@@ -58,6 +58,7 @@
     "the kept man of the princess knight",
     "the reincarnated elf left on a journey to master his magic and with his extra lifespan became a living legend",
     "toratsugumi: tsugumi project",
+    "urusei yatsura: haru da, tobidase!",
     "wolf's rain ova",
     "wound & bandage",
     "your letter",
@@ -368,6 +369,11 @@
       "key": "zombie no afureta sekai de ore dake ga osowarenai",
       "title": "zombie no afureta sekai de ore dake ga osowarenai",
       "message_id": 610
+    },
+    {
+      "key": "urusei yatsura: haru da, tobidase!",
+      "title": "urusei yatsura: haru da, tobidase!",
+      "message_id": 611
     }
   ]
 }
