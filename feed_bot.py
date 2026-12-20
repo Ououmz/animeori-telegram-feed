@@ -61,6 +61,9 @@ def load_sent_messages() -> dict[str, dict]:
                         "logo_key": str(info.get("logo_key") or "").strip().lower(),
                         "logo_sig": str(info.get("logo_sig") or "").strip(),
                         "photo_url": str(info.get("photo_url") or "").strip(),
+                        "title": str(info.get("title") or "").strip(),
+                        "episode": str(info.get("episode") or "").strip(),
+                        "hash": str(info.get("hash") or "").strip(),
                         "has_banner": bool(info.get("has_banner", False)),
                     }
             return result
@@ -1316,36 +1319,53 @@ def refresh_existing_messages(
 
     updated_count = 0
     for ep_id, info in sent_messages.items():
-        if not info.get("has_banner"):
-            continue
-
-        ep = ep_by_id.get(ep_id)
-        if not ep:
-            continue
-
         msg_logo_key = str(info.get("logo_key") or "").strip().lower()
         prev_photo_url = str(info.get("photo_url") or "").strip()
-        new_photo_url = build_image_url(ep)
-
         prev_logo_sig = str(info.get("logo_sig") or "").strip()
         current_logo_sig = get_logo_signature(msg_logo_key, custom_logos)
+
+        ep = ep_by_id.get(ep_id)
+        new_photo_url = build_image_url(ep) if ep else prev_photo_url
 
         logo_changed = bool(
             (updated_logo_keys and msg_logo_key in updated_logo_keys)
             or (current_logo_sig and current_logo_sig != prev_logo_sig)
         )
-        cover_changed = bool(new_photo_url and new_photo_url != prev_photo_url)
+        cover_changed = bool(ep and new_photo_url and new_photo_url != prev_photo_url)
 
         if not logo_changed and not cover_changed:
             continue
 
+        if not info.get("has_banner"):
+            print(f"[editMessageMedia] Salto ep_id={ep_id} (msg={info['message_id']}): has_banner è false")
+            continue
+
+        effective_ep = ep or {
+            "id": ep_id,
+            "title": info.get("title") or msg_logo_key,
+            "episode": info.get("episode") or "",
+            "hash": info.get("hash") or "",
+            "image": prev_photo_url,
+        }
         effective_photo_url = new_photo_url or prev_photo_url
-        raw_title = str(ep.get("title") or msg_logo_key).strip()
+        raw_title = str(effective_ep.get("title") or msg_logo_key).strip()
         message_id = int(info["message_id"])
 
-        if edit_telegram_banner(message_id, ep, effective_photo_url, raw_title, logo_cache, custom_logos, custom_logos_dirty):
+        if edit_telegram_banner(
+            message_id,
+            effective_ep,
+            effective_photo_url,
+            raw_title,
+            logo_cache,
+            custom_logos,
+            custom_logos_dirty,
+        ):
             info["photo_url"] = effective_photo_url
             info["logo_sig"] = get_logo_signature(msg_logo_key, custom_logos)
+            if ep:
+                info["title"] = str(ep.get("title") or info.get("title") or "").strip()
+                info["episode"] = str(ep.get("episode") or info.get("episode") or "").strip()
+                info["hash"] = str(ep.get("hash") or info.get("hash") or "").strip()
             sent_messages_dirty[0] = True
             updated_count += 1
             reasons = []
@@ -1401,6 +1421,9 @@ def main() -> None:
                     "logo_key": logo_key,
                     "logo_sig": get_logo_signature(logo_key, custom_logos),
                     "photo_url": build_image_url(ep),
+                    "title": str(ep.get("title") or "").strip(),
+                    "episode": str(ep.get("episode") or "").strip(),
+                    "hash": str(ep.get("hash") or "").strip(),
                     "has_banner": has_banner,
                 }
                 sent_messages_dirty[0] = True
