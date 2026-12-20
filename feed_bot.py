@@ -38,12 +38,51 @@ def load_seen() -> set[str]:
         return set()
     with open(STATE_FILE, "r", encoding="utf-8") as f:
         data = json.load(f)
-    return set(str(x) for x in data) if isinstance(data, list) else set()
+    return set(str(x).strip() for x in data if str(x).strip()) if isinstance(data, list) else set()
 
 
 def save_seen(seen: set[str]) -> None:
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(sorted(seen), f, indent=2, ensure_ascii=False)
+
+
+def normalize_hash(raw_hash: str) -> str:
+    h = raw_hash.strip()
+    if not h:
+        return ""
+    if not h.startswith("#"):
+        h = "#" + (h if h.startswith("/") else "/" + h)
+    elif len(h) > 1 and not h[1:].startswith("/"):
+        h = "#/" + h[1:]
+    return h
+
+
+def get_episode_keys(ep: dict) -> list[str]:
+    keys: list[str] = []
+    raw_id = str(ep.get("id") or "").strip()
+    raw_hash = normalize_hash(str(ep.get("hash") or "")).lower()
+    title = re.sub(r"\s+", " ", str(ep.get("title") or "").strip().lower())
+    episode = re.sub(r"\s+", " ", str(ep.get("episode") or "").strip().lower())
+
+    if raw_id:
+        keys.append(raw_id)
+    if raw_hash:
+        keys.append(raw_hash)
+    if title or episode:
+        keys.append(f"ep::{title}::{episode}")
+
+    seen_local: set[str] = set()
+    ordered: list[str] = []
+    for k in keys:
+        if k and k not in seen_local:
+            seen_local.add(k)
+            ordered.append(k)
+    return ordered
+
+
+def get_primary_ep_id(ep: dict) -> str:
+    keys = get_episode_keys(ep)
+    return keys[0] if keys else ""
 
 
 def load_sent_messages() -> dict[str, dict]:
@@ -185,17 +224,6 @@ def save_dm_state(dm_state: dict) -> None:
 def order_episodes_chronologically(episodes: list) -> list[dict]:
     valid = [ep for ep in episodes if isinstance(ep, dict)]
     return list(reversed(valid))
-
-
-def normalize_hash(raw_hash: str) -> str:
-    h = raw_hash.strip()
-    if not h:
-        return ""
-    if not h.startswith("#"):
-        h = "#" + (h if h.startswith("/") else "/" + h)
-    elif len(h) > 1 and not h[1:].startswith("/"):
-        h = "#/" + h[1:]
-    return h
 
 
 def build_episode_url(ep: dict) -> str:
@@ -414,12 +442,10 @@ def extract_fanart_show_id(ep: dict) -> str:
 
 def fetch_from_fanart_tv(ep: dict, query_title: str) -> Image.Image | None:
     if not FANART_API_KEY:
-        print(f"[Fanart.tv] FANART_API_KEY assente per '{query_title}'")
         return None
 
     show_id = extract_fanart_show_id(ep)
     if not show_id:
-        print(f"[Fanart.tv] Nessun ID serie trovato nel feed per '{query_title}'")
         return None
 
     for attempt in range(1, 3):
@@ -435,7 +461,6 @@ def fetch_from_fanart_tv(ep: dict, query_title: str) -> Image.Image | None:
                 time.sleep(2.0)
                 continue
             if resp.status_code != 200:
-                print(f"[Fanart.tv] HTTP {resp.status_code} per '{query_title}' (ID {show_id})")
                 return None
 
             data = resp.json()
@@ -469,13 +494,9 @@ def fetch_from_fanart_tv(ep: dict, query_title: str) -> Image.Image | None:
             for _, _, lang_label, logo_url in candidates:
                 logo_img = download_rgba_image(logo_url, retries=3)
                 if logo_img is not None:
-                    print(f"[Fanart.tv] Logo (lang={lang_label}) trovato per '{query_title}' (ID {show_id})")
                     return logo_img
-
-            print(f"[Fanart.tv] Nessun logo valido in hdtvlogo/clearlogo per '{query_title}' (ID {show_id})")
             return None
-        except Exception as exc:
-            print(f"[Fanart.tv] Tentativo {attempt}/2 fallito per '{query_title}' (ID {show_id}): {exc}")
+        except Exception:
             if attempt < 2:
                 time.sleep(1.5)
 
@@ -509,10 +530,8 @@ def get_anime_logo(
     if not fanart_enabled and custom_url:
         logo_img = download_rgba_image(custom_url, retries=3)
         if logo_img is not None:
-            print(f"[custom_logos.json] Logo custom caricato per '{query_title}'")
             logo_cache[cache_key] = logo_img.copy()
             return logo_img
-        print(f"[custom_logos.json] Impossibile caricare logo custom per '{query_title}' da: {custom_url}")
         logo_cache[cache_key] = None
         return None
 
@@ -527,7 +546,6 @@ def get_anime_logo(
     if is_new_entry:
         custom_logos[cache_key] = {"fanart": False, "url": custom_url}
         custom_logos_dirty[0] = True
-        print(f"[custom_logos.json] Aggiunto '{cache_key}' (fanart=false) in attesa di URL")
 
     logo_cache[cache_key] = None
     return None
@@ -564,13 +582,9 @@ def build_reply_markup(ep: dict) -> dict:
         ep_btn_label = "Streaming & Download"
 
     episode_url = build_episode_url(ep)
-    rows = [
-        [{"text": ep_btn_label, "url": episode_url}]
-    ]
-
+    rows = [[{"text": ep_btn_label, "url": episode_url}]]
     if GROUP_URL:
         rows.append([{"text": "👥 GRUPPO", "url": GROUP_URL}])
-
     return {"inline_keyboard": rows}
 
 
@@ -1051,14 +1065,12 @@ def process_dm_replies(
             timeout=20,
         )
         if not resp.ok:
-            print(f"[DM getUpdates] HTTP {resp.status_code}")
             return
         body = resp.json()
         if not body.get("ok"):
             return
         updates = body.get("result") or []
-    except Exception as exc:
-        print(f"[DM getUpdates] Errore: {exc}")
+    except Exception:
         return
 
     max_seen_update_id = int(dm_state.get("last_update_id") or 0)
@@ -1075,11 +1087,9 @@ def process_dm_replies(
         msg = upd.get("message")
         if not isinstance(msg, dict):
             continue
-
         chat = msg.get("chat") or {}
         if str(chat.get("id") or "") != ADMIN_CHAT_ID:
             continue
-
         text = str(msg.get("text") or msg.get("caption") or "").strip()
         if not text:
             continue
@@ -1092,13 +1102,10 @@ def process_dm_replies(
             updated_items: list[str] = []
             handled_keys = set(k for k, _ in kv_pairs)
             queue = [q for q in queue if str(q.get("key") or "").strip().lower() not in handled_keys]
-
             for key, logo_url in kv_pairs:
                 custom_logos[key] = {"fanart": False, "url": logo_url}
                 updated_logo_keys.add(key)
                 updated_items.append(f"• <code>{html.escape(key)}</code> → {html.escape(logo_url)}")
-                print(f"[DM] Salvato logo per '{key}' -> {logo_url}")
-
             custom_logos_dirty[0] = True
             dm_state_dirty[0] = True
             send_dm_text(
@@ -1110,33 +1117,21 @@ def process_dm_replies(
         matches = URL_REGEX.findall(text)
         if not matches:
             continue
-
         logo_url = matches[0].rstrip(".,;:!?")
         if not queue:
-            send_dm_text("ℹ️ Nessun anime in attesa di logo al momento.", reply_to_message_id=msg.get("message_id"))
             continue
-
         target_idx = 0
         if replied_mid is not None:
             for idx, q_item in enumerate(queue):
                 if q_item.get("message_id") == replied_mid:
                     target_idx = idx
                     break
-
         target = queue.pop(target_idx)
         key = str(target["key"]).strip().lower()
-        title_label = str(target.get("title") or key).strip()
-
         custom_logos[key] = {"fanart": False, "url": logo_url}
         updated_logo_keys.add(key)
         custom_logos_dirty[0] = True
         dm_state_dirty[0] = True
-
-        print(f"[DM] Salvato logo per '{key}' -> {logo_url}")
-        send_dm_text(
-            f"✅ Logo salvato per <b>{html.escape(title_label)}</b> (<code>{html.escape(key)}</code>):\n{html.escape(logo_url)}\nAggiorno le locandine già inviate e lo userò per i prossimi episodi.",
-            reply_to_message_id=msg.get("message_id"),
-        )
 
     dm_state["last_update_id"] = max_seen_update_id
     dm_state["pending_queue"] = queue
@@ -1149,31 +1144,22 @@ def notify_missing_custom_logos(
 ) -> None:
     if not ADMIN_CHAT_ID:
         return
-
     requested_set = set(str(x).strip().lower() for x in (dm_state.get("requested_keys") or []) if str(x).strip())
     queue: list[dict] = list(dm_state.get("pending_queue") or [])
     queued_keys = set(str(item.get("key") or "").strip().lower() for item in queue)
 
     for key in sorted(custom_logos.keys()):
         entry = custom_logos[key]
-        fanart_enabled = bool(entry.get("fanart", False))
-        url_val = str(entry.get("url") or "").strip()
-
-        if fanart_enabled or url_val:
+        if bool(entry.get("fanart", False)) or str(entry.get("url") or "").strip():
             continue
         if key in requested_set or key in queued_keys:
             continue
-
         mid = send_dm_text(
             f"🖼️ Nessun logo trovato su Fanart.tv per <b>{html.escape(key)}</b>.\n"
             f"Rispondi a questo messaggio con l'URL diretto, oppure scrivi <code>{html.escape(key)}: URL</code>."
         )
         requested_set.add(key)
-        queue.append({
-            "key": key,
-            "title": key,
-            "message_id": mid,
-        })
+        queue.append({"key": key, "title": key, "message_id": mid})
         dm_state_dirty[0] = True
         time.sleep(0.5)
 
@@ -1193,9 +1179,6 @@ def send_text_message(api_base: str, text: str, reply_markup: dict) -> int | Non
         },
     )
     if resp is None or not resp.ok or not resp.json().get("ok", False):
-        status = resp.status_code if resp is not None else "no-resp"
-        detail = resp.text if resp is not None else ""
-        print(f"Errore sendMessage Telegram: {status} {detail}")
         return None
     try:
         return resp.json().get("result", {}).get("message_id")
@@ -1231,9 +1214,6 @@ def send_telegram_item(
         if resp is not None and resp.ok and resp.json().get("ok", False):
             mid = resp.json().get("result", {}).get("message_id")
             return True, mid, logo_key, True
-        status = resp.status_code if resp is not None else "no-resp"
-        detail = resp.text if resp is not None else ""
-        print(f"Invio banner non riuscito, provo con URL: {status} {detail}")
 
     if photo_url:
         resp = telegram_post_with_retry(
@@ -1249,9 +1229,6 @@ def send_telegram_item(
         if resp is not None and resp.ok and resp.json().get("ok", False):
             mid = resp.json().get("result", {}).get("message_id")
             return True, mid, logo_key, False
-        status = resp.status_code if resp is not None else "no-resp"
-        detail = resp.text if resp is not None else ""
-        print(f"sendPhoto con URL non riuscito, uso sendMessage: {status} {detail}")
 
     mid = send_text_message(api_base, caption, reply_markup)
     return mid is not None, mid, logo_key, False
@@ -1313,9 +1290,8 @@ def refresh_existing_messages(
 
     ep_by_id: dict[str, dict] = {}
     for ep in episodes:
-        ep_id = str(ep.get("id") or ep.get("hash") or "").strip()
-        if ep_id:
-            ep_by_id[ep_id] = ep
+        for key in get_episode_keys(ep):
+            ep_by_id.setdefault(key, ep)
 
     updated_count = 0
     for ep_id, info in sent_messages.items():
@@ -1324,7 +1300,7 @@ def refresh_existing_messages(
         prev_logo_sig = str(info.get("logo_sig") or "").strip()
         current_logo_sig = get_logo_signature(msg_logo_key, custom_logos)
 
-        ep = ep_by_id.get(ep_id)
+        ep = ep_by_id.get(ep_id) or ep_by_id.get(str(info.get("hash") or "").strip().lower())
         new_photo_url = build_image_url(ep) if ep else prev_photo_url
 
         logo_changed = bool(
@@ -1337,7 +1313,6 @@ def refresh_existing_messages(
             continue
 
         if not info.get("has_banner"):
-            print(f"[editMessageMedia] Salto ep_id={ep_id} (msg={info['message_id']}): has_banner è false")
             continue
 
         effective_ep = ep or {
@@ -1368,15 +1343,10 @@ def refresh_existing_messages(
                 info["hash"] = str(ep.get("hash") or info.get("hash") or "").strip()
             sent_messages_dirty[0] = True
             updated_count += 1
-            reasons = []
-            if logo_changed:
-                reasons.append("logo")
-            if cover_changed:
-                reasons.append("copertina")
-            print(f"[editMessageMedia] Aggiornato ({', '.join(reasons)}) per ep_id={ep_id} (msg={message_id})")
             time.sleep(1.2)
 
     if updated_count > 0:
+        save_sent_messages(sent_messages)
         print(f"Aggiornati {updated_count} messaggi già inviati.")
 
 
@@ -1404,17 +1374,25 @@ def main() -> None:
 
     ordered_episodes = order_episodes_chronologically(episodes)
     seen = load_seen()
+    run_seen_keys: set[str] = set()
     logo_cache: dict[str, Image.Image | None] = {}
     new_sent = 0
 
     for ep in ordered_episodes:
-        ep_id = str(ep.get("id") or ep.get("hash") or "").strip()
-        if not ep_id or ep_id in seen:
+        ep_keys = get_episode_keys(ep)
+        ep_id = get_primary_ep_id(ep)
+        if not ep_id:
             continue
+        if any(k in seen or k in run_seen_keys for k in ep_keys):
+            continue
+
         ok, mid, logo_key, has_banner = send_telegram_item(ep, logo_cache, custom_logos, custom_logos_dirty)
         if ok:
-            seen.add(ep_id)
+            for k in ep_keys:
+                seen.add(k)
+                run_seen_keys.add(k)
             new_sent += 1
+            save_seen(seen)
             if mid is not None:
                 sent_messages[ep_id] = {
                     "message_id": mid,
@@ -1427,6 +1405,7 @@ def main() -> None:
                     "has_banner": has_banner,
                 }
                 sent_messages_dirty[0] = True
+                save_sent_messages(sent_messages)
             time.sleep(1.5)
 
     refresh_existing_messages(
@@ -1457,13 +1436,10 @@ def main() -> None:
 
     if custom_logos_dirty[0]:
         save_custom_logos(custom_logos)
-
     if dm_state_dirty[0]:
         save_dm_state(dm_state)
-
     if sent_messages_dirty[0]:
         save_sent_messages(sent_messages)
-
     if new_sent > 0:
         save_seen(seen)
         print(f"Pubblicati {new_sent} nuovi episodi.")
