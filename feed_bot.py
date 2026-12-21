@@ -308,6 +308,75 @@ def parse_episode_range(ep: dict) -> tuple[str, int | None, bool]:
     return cleaned_ep, None, False
 
 
+def _episode_bounds(ep: dict) -> tuple[int | None, int | None]:
+    label, end_num, is_range = parse_episode_range(ep)
+    if not label:
+        return None, None
+    parts = label.split("-")
+    start_num = _extract_int(parts[0])
+    if is_range and len(parts) > 1:
+        parsed_end = _extract_int(parts[1])
+        return start_num, parsed_end if parsed_end is not None else end_num
+    return start_num, start_num
+
+
+def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dict]]]:
+    """Raggruppa solo episodi consecutivi dello stesso anime e audio presenti in questa run."""
+    groups: list[list[dict]] = []
+
+    for ep in episodes:
+        raw_title = str(ep.get("title") or "").strip()
+        series_key = get_logo_key(raw_title)
+        dub_key = "ita" if is_dub_ita(raw_title) else "sub"
+        start_num, end_num = _episode_bounds(ep)
+
+        merged = False
+        if groups and series_key and start_num is not None and end_num is not None:
+            prev_group = groups[-1]
+            prev_ep = prev_group[-1]
+            prev_title = str(prev_ep.get("title") or "").strip()
+            prev_series_key = get_logo_key(prev_title)
+            prev_dub_key = "ita" if is_dub_ita(prev_title) else "sub"
+            _, prev_end = _episode_bounds(prev_ep)
+
+            if (
+                prev_series_key == series_key
+                and prev_dub_key == dub_key
+                and prev_end is not None
+                and start_num == prev_end + 1
+            ):
+                prev_group.append(ep)
+                merged = True
+
+        if not merged:
+            groups.append([ep])
+
+    result: list[tuple[dict, list[dict]]] = []
+    for group in groups:
+        if len(group) == 1:
+            result.append((group[0], group))
+            continue
+
+        first_ep = group[0]
+        last_ep = group[-1]
+        first_start, _ = _episode_bounds(first_ep)
+        _, last_end = _episode_bounds(last_ep)
+
+        merged_ep = dict(last_ep)
+        if str(first_ep.get("hash") or "").strip():
+            merged_ep["hash"] = str(first_ep.get("hash") or "").strip()
+        if str(first_ep.get("id") or "").strip():
+            merged_ep["id"] = str(first_ep.get("id") or "").strip()
+        if first_start is not None and last_end is not None and last_end > first_start:
+            merged_ep["episode"] = f"{first_start}-{last_end}"
+            merged_ep["episodeStart"] = first_start
+            merged_ep["episodeEnd"] = last_end
+
+        result.append((merged_ep, group))
+
+    return result
+
+
 def is_final_episode(ep: dict, end_ep_num: int | None) -> bool:
     for flag_key in ("isFinal", "is_final", "isLastEpisode", "is_last_episode", "isCompleted", "is_completed", "final"):
         val = ep.get(flag_key)
@@ -1375,22 +1444,32 @@ def main() -> None:
     ordered_episodes = order_episodes_chronologically(episodes)
     seen = load_seen()
     run_seen_keys: set[str] = set()
-    logo_cache: dict[str, Image.Image | None] = {}
-    new_sent = 0
 
+    unseen_episodes: list[dict] = []
     for ep in ordered_episodes:
         ep_keys = get_episode_keys(ep)
-        ep_id = get_primary_ep_id(ep)
-        if not ep_id:
+        if not ep_keys:
             continue
         if any(k in seen or k in run_seen_keys for k in ep_keys):
             continue
+        for k in ep_keys:
+            run_seen_keys.add(k)
+        unseen_episodes.append(ep)
 
-        ok, mid, logo_key, has_banner = send_telegram_item(ep, logo_cache, custom_logos, custom_logos_dirty)
+    batches = coalesce_episodes_for_run(unseen_episodes)
+    logo_cache: dict[str, Image.Image | None] = {}
+    new_sent = 0
+
+    for merged_ep, members in batches:
+        ep_id = get_primary_ep_id(merged_ep)
+        if not ep_id:
+            continue
+
+        ok, mid, logo_key, has_banner = send_telegram_item(merged_ep, logo_cache, custom_logos, custom_logos_dirty)
         if ok:
-            for k in ep_keys:
-                seen.add(k)
-                run_seen_keys.add(k)
+            for member in members:
+                for k in get_episode_keys(member):
+                    seen.add(k)
             new_sent += 1
             save_seen(seen)
             if mid is not None:
@@ -1398,10 +1477,10 @@ def main() -> None:
                     "message_id": mid,
                     "logo_key": logo_key,
                     "logo_sig": get_logo_signature(logo_key, custom_logos),
-                    "photo_url": build_image_url(ep),
-                    "title": str(ep.get("title") or "").strip(),
-                    "episode": str(ep.get("episode") or "").strip(),
-                    "hash": str(ep.get("hash") or "").strip(),
+                    "photo_url": build_image_url(merged_ep),
+                    "title": str(merged_ep.get("title") or "").strip(),
+                    "episode": str(merged_ep.get("episode") or "").strip(),
+                    "hash": str(merged_ep.get("hash") or "").strip(),
                     "has_banner": has_banner,
                 }
                 sent_messages_dirty[0] = True
@@ -1442,7 +1521,7 @@ def main() -> None:
         save_sent_messages(sent_messages)
     if new_sent > 0:
         save_seen(seen)
-        print(f"Pubblicati {new_sent} nuovi episodi.")
+        print(f"Pubblicati {new_sent} nuovi invii (inclusi eventuali intervalli accorpati).")
     else:
         print("Nessun nuovo episodio da pubblicare.")
 
