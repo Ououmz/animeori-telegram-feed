@@ -377,7 +377,43 @@ def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dic
     return result
 
 
+def is_single_total_release(ep: dict, end_ep_num: int | None) -> bool:
+    """Ritorna True se il contenuto totale è un singolo elemento (movie singolo o serie/OVA/special da 1 episodio)."""
+    containers: list[dict] = [ep]
+    for sub_key in ("show", "series", "anime", "meta", "metadata"):
+        sub_val = ep.get(sub_key)
+        if isinstance(sub_val, dict):
+            containers.append(sub_val)
+
+    total_keys = ("totalEpisodes", "total_episodes", "lastEpisode", "last_episode", "maxEpisodes", "max_episodes")
+    total_vals: list[int] = []
+    for box in containers:
+        for key in total_keys:
+            val = _extract_int(box.get(key))
+            if val is not None and val > 0:
+                total_vals.append(val)
+
+    if total_vals and max(total_vals) == 1:
+        return True
+
+    count_val = _extract_int(ep.get("episodesCount") if ep.get("episodesCount") is not None else ep.get("episodes_count"))
+    if count_val == 1 and not total_vals:
+        return True
+
+    anime_type = _extract_anime_type(ep)
+    is_movie = anime_type == "movie" or _truthy_flag(
+        ep.get("isMovie") if ep.get("isMovie") is not None else ep.get("is_movie")
+    )
+    if is_movie and (not total_vals or max(total_vals) <= 1) and (end_ep_num is None or end_ep_num <= 1):
+        return True
+
+    return False
+
+
 def is_final_episode(ep: dict, end_ep_num: int | None) -> bool:
+    if is_single_total_release(ep, end_ep_num):
+        return False
+
     for flag_key in ("isFinal", "is_final", "isLastEpisode", "is_last_episode", "isCompleted", "is_completed", "final"):
         val = ep.get(flag_key)
         if isinstance(val, bool) and val:
@@ -390,7 +426,7 @@ def is_final_episode(ep: dict, end_ep_num: int | None) -> bool:
 
     for total_key in ("totalEpisodes", "total_episodes", "lastEpisode", "last_episode", "maxEpisodes", "max_episodes"):
         total_val = _extract_int(ep.get(total_key))
-        if total_val is not None and total_val > 0 and end_ep_num is not None and end_ep_num >= total_val:
+        if total_val is not None and total_val > 1 and end_ep_num is not None and end_ep_num >= total_val:
             return True
 
     return False
