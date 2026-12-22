@@ -320,6 +320,21 @@ def _episode_bounds(ep: dict) -> tuple[int | None, int | None]:
     return start_num, start_num
 
 
+def expand_range_episode_keys(ep: dict) -> list[str]:
+    """Genera anche le chiavi dei singoli episodi contenuti in un intervallo X-Y."""
+    keys = get_episode_keys(ep)
+    raw_title = re.sub(r"\s+", " ", str(ep.get("title") or "").strip().lower())
+    start_num, end_num = _episode_bounds(ep)
+
+    if raw_title and start_num is not None and end_num is not None and end_num >= start_num:
+        if (end_num - start_num) <= 500:
+            for n in range(start_num, end_num + 1):
+                single_key = f"ep::{raw_title}::{n}"
+                if single_key not in keys:
+                    keys.append(single_key)
+    return keys
+
+
 def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dict]]]:
     """Raggruppa solo episodi consecutivi dello stesso anime e audio presenti in questa run."""
     groups: list[list[dict]] = []
@@ -1484,11 +1499,26 @@ def main() -> None:
     unseen_episodes: list[dict] = []
     for ep in ordered_episodes:
         ep_keys = get_episode_keys(ep)
+        expanded_keys = expand_range_episode_keys(ep)
         if not ep_keys:
             continue
         if any(k in seen or k in run_seen_keys for k in ep_keys):
             continue
-        for k in ep_keys:
+
+        start_num, end_num = _episode_bounds(ep)
+        raw_title = re.sub(r"\s+", " ", str(ep.get("title") or "").strip().lower())
+        if (
+            raw_title
+            and start_num is not None
+            and end_num is not None
+            and (end_num - start_num) <= 500
+            and all(f"ep::{raw_title}::{n}" in seen for n in range(start_num, end_num + 1))
+        ):
+            for k in expanded_keys:
+                seen.add(k)
+            continue
+
+        for k in expanded_keys:
             run_seen_keys.add(k)
         unseen_episodes.append(ep)
 
@@ -1504,8 +1534,10 @@ def main() -> None:
         ok, mid, logo_key, has_banner = send_telegram_item(merged_ep, logo_cache, custom_logos, custom_logos_dirty)
         if ok:
             for member in members:
-                for k in get_episode_keys(member):
+                for k in expand_range_episode_keys(member):
                     seen.add(k)
+            for k in expand_range_episode_keys(merged_ep):
+                seen.add(k)
             new_sent += 1
             save_seen(seen)
             if mid is not None:
