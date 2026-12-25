@@ -473,6 +473,12 @@ def _extract_anime_type(ep: dict) -> str:
     return ""
 
 
+def _is_movie_release(ep: dict) -> bool:
+    return _extract_anime_type(ep) == "movie" or _truthy_flag(
+        ep.get("isMovie") if ep.get("isMovie") is not None else ep.get("is_movie")
+    )
+
+
 def _is_first_release_of_series(ep: dict) -> bool:
     for flag_key in ("isNewSeries", "is_new_series", "newSeries", "new_series", "isFirstEpisode", "is_first_episode"):
         if _truthy_flag(ep.get(flag_key)):
@@ -675,7 +681,9 @@ def format_caption(ep: dict) -> str:
     raw_title = str(ep.get("title") or "Nuovo episodio").strip()
     ep_label, end_ep_num, is_range = parse_episode_range(ep)
 
-    if ep_label:
+    if _is_movie_release(ep):
+        ep_part = f"Film Ep. {ep_label}" if ep_label else "Film"
+    elif ep_label:
         ep_part = f"Episodi {ep_label}" if is_range else f"Episodio {ep_label}"
     else:
         ep_part = "Nuovo episodio"
