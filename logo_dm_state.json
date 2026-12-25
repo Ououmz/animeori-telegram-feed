@@ -10,6 +10,7 @@
     "fairy tail movie 1: houou no miko - hajimari no asa",
     "gacha girl corps",
     "gacha girls corps",
+    "grotesqqque",
     "il gatto con gli stivali in giro per il mondo",
     "inherit the winds",
     "io sono teppei!",
@@ -356,6 +357,11 @@
       "key": "zombie no afureta sekai de ore dake ga osowarenai",
       "title": "zombie no afureta sekai de ore dake ga osowarenai",
       "message_id": 964
+    },
+    {
+      "key": "grotesqqque",
+      "title": "grotesqqque",
+      "message_id": 965
     }
   ]
 }
