@@ -362,7 +362,7 @@
   "spirit-circle.oGUu5-1": {
     "message_id": 4568,
     "logo_key": "spirit circle",
-    "logo_sig": "0|https://i.postimg.cc/FHgVvpPh/acl7po-Gl-Mwwui-Lpa-ZOw-Iz-ICofyq.webp",
+    "logo_sig": "0|https://i.postimg.cc/T10TGZW1/Senza-titolo-748-20261227123420.png",
     "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYB0uGBBRRxFcVw.jpg",
     "title": "Spirit Circle",
     "episode": "1",
@@ -372,7 +372,7 @@
   "spirit-circle.oGUu5-2": {
     "message_id": 4569,
     "logo_key": "spirit circle",
-    "logo_sig": "0|https://i.postimg.cc/FHgVvpPh/acl7po-Gl-Mwwui-Lpa-ZOw-Iz-ICofyq.webp",
+    "logo_sig": "0|https://i.postimg.cc/T10TGZW1/Senza-titolo-748-20261227123420.png",
     "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYB0uGBBRRxFcVw.jpg",
     "title": "Spirit Circle",
     "episode": "2",
@@ -382,11 +382,21 @@
   "spirit-circle.oGUu5-3": {
     "message_id": 4570,
     "logo_key": "spirit circle",
-    "logo_sig": "0|https://i.postimg.cc/FHgVvpPh/acl7po-Gl-Mwwui-Lpa-ZOw-Iz-ICofyq.webp",
+    "logo_sig": "0|https://i.postimg.cc/T10TGZW1/Senza-titolo-748-20261227123420.png",
     "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYB0uGBBRRxFcVw.jpg",
     "title": "Spirit Circle",
     "episode": "3",
     "hash": "#/watch/spirit-circle.oGUu5/TXO7YhyMiT?ep=3",
+    "has_banner": true
+  },
+  "spirit-circle.oGUu5-4": {
+    "message_id": 4571,
+    "logo_key": "spirit circle",
+    "logo_sig": "0|https://i.postimg.cc/T10TGZW1/Senza-titolo-748-20261227123420.png",
+    "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYB0uGBBRRxFcVw.jpg",
+    "title": "Spirit Circle",
+    "episode": "4",
+    "hash": "#/watch/spirit-circle.oGUu5/FYBWiwNc60?ep=4",
     "has_banner": true
   },
   "suikoden-the-anime.j3VlW-12": {
