@@ -12,6 +12,7 @@
     "gacha girls corps",
     "grotesqqque",
     "il gatto con gli stivali in giro per il mondo",
+    "in a world filled with zombies i'm the only one they won't attack",
     "inherit the winds",
     "io sono teppei!",
     "kaiju no. 8: narumi's week at work",
@@ -352,6 +353,11 @@
       "key": "zombie no afureta sekai de ore dake ga osowarenai",
       "title": "zombie no afureta sekai de ore dake ga osowarenai",
       "message_id": 964
+    },
+    {
+      "key": "in a world filled with zombies i'm the only one they won't attack",
+      "title": "in a world filled with zombies i'm the only one they won't attack",
+      "message_id": 973
     }
   ]
 }
