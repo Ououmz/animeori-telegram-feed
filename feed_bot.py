@@ -5,20 +5,16 @@ import json
 import os
 import re
 import time
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
-ADMIN_CHAT_ID = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "").strip()
 FEED_URL = os.environ["EPISODES_FEED_URL"]
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://animeori.edgeone.dev").rstrip("/")
 MEDIA_BASE_URL = os.environ.get("MEDIA_BASE_URL", "https://animeori.ai.studio").rstrip("/")
 GROUP_URL = os.environ.get("TELEGRAM_GROUP_URL", "").strip()
-FANART_API_KEY = os.environ.get("FANART_API_KEY", "").strip()
 STATE_FILE = "seen_episodes.json"
-CUSTOM_LOGOS_FILE = "custom_logos.json"
-DM_STATE_FILE = "logo_dm_state.json"
 SENT_MESSAGES_FILE = "sent_messages.json"
 
 HEADERS = {
@@ -28,9 +24,6 @@ HEADERS = {
     ),
     "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
 }
-
-URL_REGEX = re.compile(r"https?://[^\s<>\"']+", flags=re.IGNORECASE)
-KEY_URL_LINE_REGEX = re.compile(r"^([^:\n]+?)\s*:\s*(https?://\S+)?\s*$", flags=re.IGNORECASE)
 
 
 def load_seen() -> set[str]:
@@ -97,8 +90,6 @@ def load_sent_messages() -> dict[str, dict]:
                 if isinstance(info, dict) and info.get("message_id") is not None:
                     result[str(ep_id)] = {
                         "message_id": int(info["message_id"]),
-                        "logo_key": str(info.get("logo_key") or "").strip().lower(),
-                        "logo_sig": str(info.get("logo_sig") or "").strip(),
                         "photo_url": str(info.get("photo_url") or "").strip(),
                         "title": str(info.get("title") or "").strip(),
                         "episode": str(info.get("episode") or "").strip(),
@@ -115,110 +106,6 @@ def save_sent_messages(sent_messages: dict[str, dict]) -> None:
     ordered = {k: sent_messages[k] for k in sorted(sent_messages.keys())}
     with open(SENT_MESSAGES_FILE, "w", encoding="utf-8") as f:
         json.dump(ordered, f, indent=2, ensure_ascii=False)
-
-
-def normalize_custom_entry(val: object) -> dict:
-    if isinstance(val, dict):
-        fanart_flag = bool(val.get("fanart", False))
-        url_val = str(val.get("url") or "").strip()
-        return {"fanart": fanart_flag, "url": url_val}
-    if isinstance(val, str):
-        url_val = val.strip()
-        return {"fanart": False, "url": url_val}
-    return {"fanart": False, "url": ""}
-
-
-def load_custom_logos() -> dict[str, dict]:
-    if not os.path.exists(CUSTOM_LOGOS_FILE):
-        return {}
-    try:
-        with open(CUSTOM_LOGOS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            result: dict[str, dict] = {}
-            for k, v in data.items():
-                key = str(k).strip().lower()
-                if key:
-                    result[key] = normalize_custom_entry(v)
-            return result
-    except Exception as exc:
-        print(f"[custom_logos.json] Errore lettura: {exc}")
-    return {}
-
-
-def save_custom_logos(custom_logos: dict[str, dict]) -> None:
-    ordered = {
-        k: {
-            "fanart": bool(custom_logos[k].get("fanart", False)),
-            "url": str(custom_logos[k].get("url") or "").strip(),
-        }
-        for k in sorted(custom_logos.keys())
-    }
-    with open(CUSTOM_LOGOS_FILE, "w", encoding="utf-8") as f:
-        json.dump(ordered, f, indent=2, ensure_ascii=False)
-
-
-def get_logo_signature(logo_key: str, custom_logos: dict[str, dict]) -> str:
-    entry = custom_logos.get(logo_key)
-    if not isinstance(entry, dict):
-        return ""
-    fanart_flag = bool(entry.get("fanart", False))
-    url_val = str(entry.get("url") or "").strip()
-    return f"{int(fanart_flag)}|{url_val}"
-
-
-def load_dm_state() -> dict:
-    default_state = {
-        "last_update_id": 0,
-        "requested_keys": [],
-        "pending_queue": [],
-    }
-    if not os.path.exists(DM_STATE_FILE):
-        return default_state
-    try:
-        with open(DM_STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            last_upd = int(data.get("last_update_id") or 0)
-            req_keys = [
-                str(x).strip().lower()
-                for x in (data.get("requested_keys") or [])
-                if str(x).strip()
-            ]
-            queue: list[dict] = []
-            for item in (data.get("pending_queue") or []):
-                if isinstance(item, dict) and str(item.get("key") or "").strip():
-                    queue.append({
-                        "key": str(item["key"]).strip().lower(),
-                        "title": str(item.get("title") or item["key"]).strip(),
-                        "message_id": item.get("message_id"),
-                    })
-            return {
-                "last_update_id": last_upd,
-                "requested_keys": req_keys,
-                "pending_queue": queue,
-            }
-    except Exception as exc:
-        print(f"[logo_dm_state.json] Errore lettura: {exc}")
-    return default_state
-
-
-def save_dm_state(dm_state: dict) -> None:
-    clean_state = {
-        "last_update_id": int(dm_state.get("last_update_id") or 0),
-        "requested_keys": sorted(set(str(x).strip().lower() for x in (dm_state.get("requested_keys") or []) if str(x).strip())),
-        "pending_queue": [
-            {
-                "key": str(item["key"]).strip().lower(),
-                "title": str(item.get("title") or item["key"]).strip(),
-                "message_id": item.get("message_id"),
-            }
-            for item in (dm_state.get("pending_queue") or [])
-            if isinstance(item, dict) and str(item.get("key") or "").strip()
-        ],
-    }
-    with open(DM_STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(clean_state, f, indent=2, ensure_ascii=False)
 
 
 def order_episodes_chronologically(episodes: list) -> list[dict]:
@@ -254,17 +141,13 @@ def is_dub_ita(title: str) -> bool:
     )
 
 
-def clean_title_for_logo(title: str) -> str:
+def clean_title_for_key(title: str) -> str:
     cleaned = re.sub(r"\(\s*ITA\s*\)", "", title, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bSUB\s*ITA\b", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bITA\b", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bHD\b", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" -–—|")
     return cleaned or title.strip()
-
-
-def get_logo_key(title: str) -> str:
-    return clean_title_for_logo(title).strip().lower()
 
 
 def _extract_int(val: object) -> int | None:
@@ -321,7 +204,6 @@ def _episode_bounds(ep: dict) -> tuple[int | None, int | None]:
 
 
 def expand_range_episode_keys(ep: dict) -> list[str]:
-    """Genera anche le chiavi dei singoli episodi contenuti in un intervallo X-Y."""
     keys = get_episode_keys(ep)
     raw_title = re.sub(r"\s+", " ", str(ep.get("title") or "").strip().lower())
     start_num, end_num = _episode_bounds(ep)
@@ -336,12 +218,11 @@ def expand_range_episode_keys(ep: dict) -> list[str]:
 
 
 def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dict]]]:
-    """Raggruppa solo episodi consecutivi dello stesso anime e audio presenti in questa run."""
     groups: list[list[dict]] = []
 
     for ep in episodes:
         raw_title = str(ep.get("title") or "").strip()
-        series_key = get_logo_key(raw_title)
+        series_key = clean_title_for_key(raw_title).strip().lower()
         dub_key = "ita" if is_dub_ita(raw_title) else "sub"
         start_num, end_num = _episode_bounds(ep)
 
@@ -350,7 +231,7 @@ def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dic
             prev_group = groups[-1]
             prev_ep = prev_group[-1]
             prev_title = str(prev_ep.get("title") or "").strip()
-            prev_series_key = get_logo_key(prev_title)
+            prev_series_key = clean_title_for_key(prev_title).strip().lower()
             prev_dub_key = "ita" if is_dub_ita(prev_title) else "sub"
             _, prev_end = _episode_bounds(prev_ep)
 
@@ -392,61 +273,6 @@ def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dic
     return result
 
 
-def is_single_total_release(ep: dict, end_ep_num: int | None) -> bool:
-    """Ritorna True se il contenuto totale è un singolo elemento (movie singolo o serie/OVA/special da 1 episodio)."""
-    containers: list[dict] = [ep]
-    for sub_key in ("show", "series", "anime", "meta", "metadata"):
-        sub_val = ep.get(sub_key)
-        if isinstance(sub_val, dict):
-            containers.append(sub_val)
-
-    total_keys = ("totalEpisodes", "total_episodes", "lastEpisode", "last_episode", "maxEpisodes", "max_episodes")
-    total_vals: list[int] = []
-    for box in containers:
-        for key in total_keys:
-            val = _extract_int(box.get(key))
-            if val is not None and val > 0:
-                total_vals.append(val)
-
-    if total_vals and max(total_vals) == 1:
-        return True
-
-    count_val = _extract_int(ep.get("episodesCount") if ep.get("episodesCount") is not None else ep.get("episodes_count"))
-    if count_val == 1 and not total_vals:
-        return True
-
-    anime_type = _extract_anime_type(ep)
-    is_movie = anime_type == "movie" or _truthy_flag(
-        ep.get("isMovie") if ep.get("isMovie") is not None else ep.get("is_movie")
-    )
-    if is_movie and (not total_vals or max(total_vals) <= 1) and (end_ep_num is None or end_ep_num <= 1):
-        return True
-
-    return False
-
-
-def is_final_episode(ep: dict, end_ep_num: int | None) -> bool:
-    if is_single_total_release(ep, end_ep_num):
-        return False
-
-    for flag_key in ("isFinal", "is_final", "isLastEpisode", "is_last_episode", "isCompleted", "is_completed", "final"):
-        val = ep.get(flag_key)
-        if isinstance(val, bool) and val:
-            return True
-        if isinstance(val, str) and val.strip().lower() in ("true", "1", "yes", "fine"):
-            return True
-
-    if re.search(r"\(\s*FINE\s*\)|\bFINE\b", str(ep.get("episode") or ""), flags=re.IGNORECASE):
-        return True
-
-    for total_key in ("totalEpisodes", "total_episodes", "lastEpisode", "last_episode", "maxEpisodes", "max_episodes"):
-        total_val = _extract_int(ep.get(total_key))
-        if total_val is not None and total_val > 1 and end_ep_num is not None and end_ep_num >= total_val:
-            return True
-
-    return False
-
-
 def _truthy_flag(val: object) -> bool:
     if isinstance(val, bool):
         return val
@@ -479,6 +305,56 @@ def _is_movie_release(ep: dict) -> bool:
     )
 
 
+def is_single_total_release(ep: dict, end_ep_num: int | None) -> bool:
+    containers: list[dict] = [ep]
+    for sub_key in ("show", "series", "anime", "meta", "metadata"):
+        sub_val = ep.get(sub_key)
+        if isinstance(sub_val, dict):
+            containers.append(sub_val)
+
+    total_keys = ("totalEpisodes", "total_episodes", "lastEpisode", "last_episode", "maxEpisodes", "max_episodes")
+    total_vals: list[int] = []
+    for box in containers:
+        for key in total_keys:
+            val = _extract_int(box.get(key))
+            if val is not None and val > 0:
+                total_vals.append(val)
+
+    if total_vals and max(total_vals) == 1:
+        return True
+
+    count_val = _extract_int(ep.get("episodesCount") if ep.get("episodesCount") is not None else ep.get("episodes_count"))
+    if count_val == 1 and not total_vals:
+        return True
+
+    if _is_movie_release(ep) and (not total_vals or max(total_vals) <= 1) and (end_ep_num is None or end_ep_num <= 1):
+        return True
+
+    return False
+
+
+def is_final_episode(ep: dict, end_ep_num: int | None) -> bool:
+    if is_single_total_release(ep, end_ep_num):
+        return False
+
+    for flag_key in ("isFinal", "is_final", "isLastEpisode", "is_last_episode", "isCompleted", "is_completed", "final"):
+        val = ep.get(flag_key)
+        if isinstance(val, bool) and val:
+            return True
+        if isinstance(val, str) and val.strip().lower() in ("true", "1", "yes", "fine"):
+            return True
+
+    if re.search(r"\(\s*FINE\s*\)|\bFINE\b", str(ep.get("episode") or ""), flags=re.IGNORECASE):
+        return True
+
+    for total_key in ("totalEpisodes", "total_episodes", "lastEpisode", "last_episode", "maxEpisodes", "max_episodes"):
+        total_val = _extract_int(ep.get(total_key))
+        if total_val is not None and total_val > 1 and end_ep_num is not None and end_ep_num >= total_val:
+            return True
+
+    return False
+
+
 def _is_first_release_of_series(ep: dict) -> bool:
     for flag_key in ("isNewSeries", "is_new_series", "newSeries", "new_series", "isFirstEpisode", "is_first_episode"):
         if _truthy_flag(ep.get(flag_key)):
@@ -503,7 +379,7 @@ def extract_extra_tags(ep: dict) -> list[str]:
 
     if anime_type in ("tv", "ona") and _is_first_release_of_series(ep):
         tags.append("<b>(Nuova Serie)</b>")
-    elif anime_type == "movie" or _truthy_flag(ep.get("isMovie") if ep.get("isMovie") is not None else ep.get("is_movie")):
+    elif _is_movie_release(ep):
         tags.append("<b>(Nuovo Movie)</b>")
     elif anime_type == "special" or _truthy_flag(ep.get("isSpecial") if ep.get("isSpecial") is not None else ep.get("is_special")):
         tags.append("<b>(Nuovo Special)</b>")
@@ -511,170 +387,6 @@ def extract_extra_tags(ep: dict) -> list[str]:
         tags.append("<b>(Nuovo OVA)</b>")
 
     return tags
-
-
-def download_rgba_image(url: str, retries: int = 3) -> Image.Image | None:
-    if not url:
-        return None
-    for attempt in range(1, retries + 1):
-        try:
-            r = requests.get(url, headers=HEADERS, timeout=25)
-            r.raise_for_status()
-            if not r.content:
-                raise ValueError("Contenuto immagine vuoto")
-            img = Image.open(BytesIO(r.content)).convert("RGBA")
-            if img.width < 20 or img.height < 10:
-                print(f"[Logo] Dimensioni non valide ({img.width}x{img.height}) per {url}")
-                return None
-            return img
-        except Exception as exc:
-            print(f"[Logo] Tentativo {attempt}/{retries} fallito per ({url}): {exc}")
-            if attempt < retries:
-                time.sleep(1.5 * attempt)
-    return None
-
-
-def extract_fanart_show_id(ep: dict) -> str:
-    candidate_keys = (
-        "tvdb_id",
-        "tvdbId",
-        "thetvdb_id",
-        "tvdb",
-        "tmdb_id",
-        "tmdbId",
-        "tmdb",
-        "show_id",
-        "showId",
-        "series_id",
-        "seriesId",
-    )
-    containers: list[dict] = [ep]
-    for sub_key in ("show", "series", "anime", "ids", "meta", "metadata"):
-        sub_val = ep.get(sub_key)
-        if isinstance(sub_val, dict):
-            containers.append(sub_val)
-
-    for box in containers:
-        for key in candidate_keys:
-            val = box.get(key)
-            if val is None:
-                continue
-            s = str(val).strip()
-            digits = re.sub(r"\D+", "", s)
-            if digits and (s.isdigit() or key.lower().startswith(("tvdb", "tmdb", "show", "series"))):
-                return digits
-    return ""
-
-
-def fetch_from_fanart_tv(ep: dict, query_title: str) -> Image.Image | None:
-    if not FANART_API_KEY:
-        return None
-
-    show_id = extract_fanart_show_id(ep)
-    if not show_id:
-        return None
-
-    for attempt in range(1, 3):
-        try:
-            url = f"https://webservice.fanart.tv/v3/tv/{show_id}"
-            resp = requests.get(
-                url,
-                params={"api_key": FANART_API_KEY},
-                headers=HEADERS,
-                timeout=20,
-            )
-            if resp.status_code == 429 and attempt < 2:
-                time.sleep(2.0)
-                continue
-            if resp.status_code != 200:
-                return None
-
-            data = resp.json()
-
-            def lang_rank(lang_val: str) -> int:
-                lang = lang_val.strip().lower()
-                if lang == "ja":
-                    return 0
-                if lang == "en":
-                    return 1
-                if lang == "it":
-                    return 2
-                return 3
-
-            candidates: list[tuple[int, int, str, str]] = []
-            for field_idx, field in enumerate(("hdtvlogo", "clearlogo")):
-                items = data.get(field)
-                if not isinstance(items, list) or not items:
-                    continue
-                for it in items:
-                    if not isinstance(it, dict):
-                        continue
-                    logo_url = str(it.get("url") or "").strip()
-                    if not logo_url:
-                        continue
-                    lang_label = str(it.get("lang") or "").strip()
-                    candidates.append((lang_rank(lang_label), field_idx, lang_label or "n/d", logo_url))
-
-            candidates.sort(key=lambda item: (item[0], item[1]))
-
-            for _, _, lang_label, logo_url in candidates:
-                logo_img = download_rgba_image(logo_url, retries=3)
-                if logo_img is not None:
-                    return logo_img
-            return None
-        except Exception:
-            if attempt < 2:
-                time.sleep(1.5)
-
-    return None
-
-
-def get_anime_logo(
-    ep: dict,
-    title: str,
-    logo_cache: dict[str, Image.Image | None],
-    custom_logos: dict[str, dict],
-    custom_logos_dirty: list[bool],
-) -> Image.Image | None:
-    query_title = clean_title_for_logo(title)
-    cache_key = query_title.strip().lower()
-    if not cache_key:
-        return None
-
-    if cache_key in logo_cache:
-        cached = logo_cache[cache_key]
-        return cached.copy() if cached is not None else None
-
-    entry = custom_logos.get(cache_key)
-    is_new_entry = entry is None
-    if is_new_entry:
-        entry = {"fanart": False, "url": ""}
-
-    fanart_enabled = bool(entry.get("fanart", False))
-    custom_url = str(entry.get("url") or "").strip()
-
-    if not fanart_enabled and custom_url:
-        logo_img = download_rgba_image(custom_url, retries=3)
-        if logo_img is not None:
-            logo_cache[cache_key] = logo_img.copy()
-            return logo_img
-        logo_cache[cache_key] = None
-        return None
-
-    logo_img = fetch_from_fanart_tv(ep, query_title)
-    if logo_img is not None:
-        if is_new_entry or not fanart_enabled:
-            custom_logos[cache_key] = {"fanart": True, "url": custom_url}
-            custom_logos_dirty[0] = True
-        logo_cache[cache_key] = logo_img.copy()
-        return logo_img
-
-    if is_new_entry:
-        custom_logos[cache_key] = {"fanart": False, "url": custom_url}
-        custom_logos_dirty[0] = True
-
-    logo_cache[cache_key] = None
-    return None
 
 
 def format_caption(ep: dict) -> str:
@@ -716,35 +428,6 @@ def build_reply_markup(ep: dict) -> dict:
     return {"inline_keyboard": rows}
 
 
-def find_font(size: int, bold: bool = False) -> ImageFont.ImageFont:
-    candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    ]
-    for path in candidates:
-        if os.path.exists(path):
-            return ImageFont.truetype(path, size=size)
-    return ImageFont.load_default()
-
-
-def wrap_text_to_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> list[str]:
-    words = text.split()
-    if not words:
-        return []
-    lines: list[str] = []
-    current = words[0]
-    for word in words[1:]:
-        candidate = f"{current} {word}"
-        bbox = draw.textbbox((0, 0), candidate, font=font)
-        if (bbox[2] - bbox[0]) <= max_width:
-            current = candidate
-        else:
-            lines.append(current)
-            current = word
-    lines.append(current)
-    return lines
-
-
 def _seed_from_title(title: str) -> int:
     digest = hashlib.md5(title.strip().lower().encode("utf-8")).hexdigest()
     return int(digest[:8], 16)
@@ -754,13 +437,13 @@ def _clamp_channel(val: float) -> int:
     return max(0, min(255, int(round(val))))
 
 
-def extract_palette(src_img: Image.Image) -> tuple[tuple[int, int, int], tuple[int, int, int], bool]:
+def extract_palette(src_img: Image.Image) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     small = src_img.convert("RGB").resize((120, 120), Image.Resampling.BILINEAR)
     quant = small.quantize(colors=8, method=Image.Quantize.MEDIANCUT).convert("RGB")
     palette_counts = quant.getcolors(maxcolors=128) or []
     palette_counts.sort(key=lambda item: item[0], reverse=True)
 
-    dominant_rgb = palette_counts[0][1] if palette_counts else (28, 30, 42)
+    dominant_rgb = palette_counts[0][1] if palette_counts else (48, 34, 24)
     accent_rgb = dominant_rgb
     best_score = -1.0
 
@@ -776,149 +459,13 @@ def extract_palette(src_img: Image.Image) -> tuple[tuple[int, int, int], tuple[i
                 best_score = score
                 accent_rgb = rgb
 
-    if best_score < 0.25 and len(palette_counts) > 1:
-        accent_rgb = palette_counts[1][1]
-
     r_a, g_a, b_a = accent_rgb
     max_a = max(r_a, g_a, b_a)
     if max_a < 110:
         scale = 155.0 / float(max(1, max_a))
         accent_rgb = (_clamp_channel(r_a * scale), _clamp_channel(g_a * scale), _clamp_channel(b_a * scale))
 
-    luma_dom = 0.299 * dominant_rgb[0] + 0.587 * dominant_rgb[1] + 0.114 * dominant_rgb[2]
-    use_light_theme = luma_dom > 175.0
-    return dominant_rgb, accent_rgb, use_light_theme
-
-
-def extract_logo_colors(logo_img: Image.Image | None, fallback_rgb: tuple[int, int, int]) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
-    if logo_img is None:
-        return fallback_rgb, fallback_rgb
-
-    rgba = logo_img.convert("RGBA").resize((120, 64), Image.Resampling.BILINEAR)
-    px = rgba.getdata()
-    samples: list[tuple[float, tuple[int, int, int]]] = []
-
-    for r, g, b, a in px:
-        if a < 45:
-            continue
-        max_c = max(r, g, b)
-        min_c = min(r, g, b)
-        sat = (max_c - min_c) / float(max(1, max_c))
-        luma = 0.299 * r + 0.587 * g + 0.114 * b
-        if 25 <= luma <= 245:
-            score = sat * 1.5 + (a / 255.0) * 0.4
-            samples.append((score, (r, g, b)))
-
-    if not samples:
-        return fallback_rgb, fallback_rgb
-
-    samples.sort(key=lambda item: item[0], reverse=True)
-    primary = samples[0][1]
-    secondary = primary
-
-    for _, rgb in samples[1:]:
-        dist = ((rgb[0] - primary[0]) ** 2 + (rgb[1] - primary[1]) ** 2 + (rgb[2] - primary[2]) ** 2) ** 0.5
-        if dist >= 45.0:
-            secondary = rgb
-            break
-
-    def boost(c: tuple[int, int, int]) -> tuple[int, int, int]:
-        m = max(c)
-        if m < 115:
-            s = 160.0 / float(max(1, m))
-            return (_clamp_channel(c[0] * s), _clamp_channel(c[1] * s), _clamp_channel(c[2] * s))
-        return c
-
-    return boost(primary), boost(secondary)
-
-
-def build_dynamic_backdrop(
-    width: int,
-    height: int,
-    dominant_rgb: tuple[int, int, int],
-    accent_rgb: tuple[int, int, int],
-    logo_primary_rgb: tuple[int, int, int],
-    logo_secondary_rgb: tuple[int, int, int],
-    light_theme: bool,
-    seed: int,
-) -> Image.Image:
-    if light_theme:
-        base_top = (
-            _clamp_channel(238 + (dominant_rgb[0] - 200) * 0.12),
-            _clamp_channel(240 + (dominant_rgb[1] - 200) * 0.12),
-            _clamp_channel(246 + (dominant_rgb[2] - 200) * 0.12),
-        )
-        base_bot = (
-            _clamp_channel(214 + (logo_primary_rgb[0] - 128) * 0.18),
-            _clamp_channel(218 + (logo_primary_rgb[1] - 128) * 0.18),
-            _clamp_channel(228 + (logo_primary_rgb[2] - 128) * 0.18),
-        )
-    else:
-        base_top = (
-            _clamp_channel(dominant_rgb[0] * 0.26 + 14),
-            _clamp_channel(dominant_rgb[1] * 0.26 + 15),
-            _clamp_channel(dominant_rgb[2] * 0.30 + 22),
-        )
-        base_bot = (
-            _clamp_channel(dominant_rgb[0] * 0.14 + 8),
-            _clamp_channel(dominant_rgb[1] * 0.14 + 9),
-            _clamp_channel(dominant_rgb[2] * 0.18 + 14),
-        )
-
-    backdrop = Image.new("RGBA", (width, height), (0, 0, 0, 255))
-    draw = ImageDraw.Draw(backdrop)
-    for y in range(height):
-        t = y / float(max(1, height - 1))
-        r = _clamp_channel(base_top[0] * (1.0 - t) + base_bot[0] * t)
-        g = _clamp_channel(base_top[1] * (1.0 - t) + base_bot[1] * t)
-        b = _clamp_channel(base_top[2] * (1.0 - t) + base_bot[2] * t)
-        draw.line([(0, y), (width, y)], fill=(r, g, b, 255))
-
-    logo_glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    ldraw = ImageDraw.Draw(logo_glow)
-    center_x = 830 + ((seed % 110) - 55)
-    center_y = 300 + (((seed >> 3) % 90) - 45)
-    base_alpha = 52 if light_theme else 74
-
-    for rad, mult in ((390, 0.28), (275, 0.55), (175, 0.90), (105, 1.0)):
-        a = _clamp_channel(base_alpha * mult)
-        ldraw.ellipse(
-            (center_x - rad, center_y - rad * 0.72, center_x + rad, center_y + rad * 0.72),
-            fill=(logo_primary_rgb[0], logo_primary_rgb[1], logo_primary_rgb[2], a),
-        )
-
-    sec_x = center_x + 150
-    sec_y = center_y + (95 if (seed % 2 == 0) else -95)
-    sec_alpha = 38 if light_theme else 54
-    for rad, mult in ((280, 0.35), (170, 0.75), (95, 1.0)):
-        a = _clamp_channel(sec_alpha * mult)
-        ldraw.ellipse(
-            (sec_x - rad, sec_y - rad * 0.75, sec_x + rad, sec_y + rad * 0.75),
-            fill=(logo_secondary_rgb[0], logo_secondary_rgb[1], logo_secondary_rgb[2], a),
-        )
-
-    logo_glow = logo_glow.filter(ImageFilter.GaussianBlur(radius=56))
-    backdrop = Image.alpha_composite(backdrop, logo_glow)
-
-    accent_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    adraw = ImageDraw.Draw(accent_layer)
-    stripe_alpha = 36 if light_theme else 48
-    offset_y = ((seed >> 8) % 100) - 50
-    adraw.polygon(
-        [
-            (460, height),
-            (610, height),
-            (width + 80, 195 + offset_y),
-            (width + 80, 250 + offset_y),
-        ],
-        fill=(logo_primary_rgb[0], logo_primary_rgb[1], logo_primary_rgb[2], stripe_alpha),
-    )
-    adraw.line(
-        [(485, height - 34), (width - 42, 34)],
-        fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], 85 if light_theme else 105),
-        width=2,
-    )
-    return Image.alpha_composite(backdrop, accent_layer)
+    return dominant_rgb, accent_rgb
 
 
 def _rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
@@ -928,123 +475,76 @@ def _rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
     return mask
 
 
-def draw_poster_card(
-    canvas_rgba: Image.Image,
+def build_triptych_backdrop(
+    width: int,
+    height: int,
     src_img: Image.Image,
+    dominant_rgb: tuple[int, int, int],
     accent_rgb: tuple[int, int, int],
     seed: int,
 ) -> Image.Image:
-    card_w, card_h = 376, 524
-    card_x, card_y = 38, 38
-    radius = 22
+    # Sfocatura ambientale derivata dal poster
+    ambient = ImageOps.fit(src_img.convert("RGB"), (width, height), method=Image.Resampling.BILINEAR)
+    ambient = ambient.filter(ImageFilter.GaussianBlur(radius=42)).convert("RGBA")
 
-    poster = ImageOps.fit(src_img.convert("RGB"), (card_w, card_h), method=Image.Resampling.LANCZOS).convert("RGBA")
-    mask = _rounded_mask((card_w, card_h), radius=radius)
+    tint = Image.new("RGBA", (width, height), (
+        _clamp_channel(dominant_rgb[0] * 0.28 + 14),
+        _clamp_channel(dominant_rgb[1] * 0.24 + 12),
+        _clamp_channel(dominant_rgb[2] * 0.22 + 10),
+        195,
+    ))
+    canvas = Image.alpha_composite(ambient, tint)
 
-    shadow = Image.new("RGBA", (card_w + 36, card_h + 36), (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(shadow)
-    sdraw.rounded_rectangle(
-        [(22, 24), (22 + card_w, 24 + card_h)],
-        radius=radius,
-        fill=(0, 0, 0, 125),
-    )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=14))
-    canvas_rgba.alpha_composite(shadow, dest=(card_x - 18, card_y - 16))
-
-    border_box = Image.new("RGBA", (card_w + 6, card_h + 6), (0, 0, 0, 0))
-    bdraw = ImageDraw.Draw(border_box)
-    bdraw.rounded_rectangle(
-        [(0, 0), (card_w + 5, card_h + 5)],
-        radius=radius + 2,
-        fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], 190),
-    )
-    canvas_rgba.alpha_composite(border_box, dest=(card_x - 3, card_y - 3))
-
-    poster.putalpha(mask)
-    canvas_rgba.alpha_composite(poster, dest=(card_x, card_y))
-
-    if (seed % 3) == 0:
-        badge_layer = Image.new("RGBA", canvas_rgba.size, (0, 0, 0, 0))
-        b_draw = ImageDraw.Draw(badge_layer)
-        b_draw.rounded_rectangle(
-            [(card_x + 14, card_y + 14), (card_x + 74, card_y + 20)],
-            radius=3,
-            fill=(255, 255, 255, 215),
+    # Glow caldo centrale/laterale
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(glow)
+    cx = width // 2 + ((seed % 60) - 30)
+    cy = height // 2
+    for rad, alpha in ((440, 28), (300, 48), (180, 68)):
+        gdraw.ellipse(
+            (cx - rad, cy - int(rad * 0.65), cx + rad, cy + int(rad * 0.65)),
+            fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], alpha),
         )
-        canvas_rgba = Image.alpha_composite(canvas_rgba, badge_layer)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=48))
+    canvas = Image.alpha_composite(canvas, glow)
 
-    return canvas_rgba
-
-
-def draw_logo_or_title(
-    canvas_rgba: Image.Image,
-    title: str,
-    left_w: int,
-    logo_img: Image.Image | None,
-    light_theme: bool,
-) -> Image.Image:
-    width, height = canvas_rgba.size
-    right_x0 = left_w + 36
-    right_width = width - right_x0 - 44
-
-    if logo_img is not None:
-        max_w = right_width
-        max_h = int(height * 0.62)
-        fitted_logo = ImageOps.contain(logo_img, (max_w, max_h), method=Image.Resampling.LANCZOS).convert("RGBA")
-
-        lx = right_x0 + (right_width - fitted_logo.width) // 2
-        ly = (height - fitted_logo.height) // 2
-
-        shadow = Image.new("RGBA", fitted_logo.size, (0, 0, 0, 0))
-        shadow_alpha = fitted_logo.split()[3].point(lambda a: int(a * (0.28 if light_theme else 0.50)))
-        shadow.putalpha(shadow_alpha)
-        canvas_rgba.alpha_composite(shadow, dest=(lx + 3, ly + 4))
-        canvas_rgba.alpha_composite(fitted_logo, dest=(lx, ly))
-        return canvas_rgba
-
-    canvas_rgb = canvas_rgba.convert("RGB")
-    draw = ImageDraw.Draw(canvas_rgb)
-    font_size = 46
-    font = find_font(font_size, bold=True)
-    lines = wrap_text_to_width(draw, title, font, right_width)
-
-    while len(lines) > 4 and font_size > 28:
-        font_size -= 4
-        font = find_font(font_size, bold=True)
-        lines = wrap_text_to_width(draw, title, font, right_width)
-
-    lines = lines[:5]
-    line_heights = []
-    for line in lines:
-        bbox = draw.textbbox((0, 0), line, font=font)
-        line_heights.append(bbox[3] - bbox[1])
-
-    gap = 14
-    total_text_h = sum(line_heights) + gap * max(0, len(lines) - 1)
-    y = (height - total_text_h) // 2
-
-    text_color = (20, 22, 32) if light_theme else (255, 255, 255)
-    shadow_color = (255, 255, 255) if light_theme else (0, 0, 0)
-
-    for line, lh in zip(lines, line_heights):
-        bbox = draw.textbbox((0, 0), line, font=font)
-        lw = bbox[2] - bbox[0]
-        x = right_x0 + (right_width - lw) // 2
-        draw.text((x + 2, y + 3), line, font=font, fill=shadow_color)
-        draw.text((x, y), line, font=font, fill=text_color)
-        y += lh + gap
-
-    return canvas_rgb.convert("RGBA")
+    # Vignettatura scura per far risaltare il trittico
+    vignette = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    vdraw = ImageDraw.Draw(vignette)
+    vdraw.rectangle([(0, 0), (width, 48)], fill=(0, 0, 0, 65))
+    vdraw.rectangle([(0, height - 48), (width, height)], fill=(0, 0, 0, 85))
+    vignette = vignette.filter(ImageFilter.GaussianBlur(radius=24))
+    return Image.alpha_composite(canvas, vignette)
 
 
-def build_banner_image(
-    ep: dict,
-    photo_url: str,
-    title: str,
-    logo_cache: dict[str, Image.Image | None],
-    custom_logos: dict[str, dict],
-    custom_logos_dirty: list[bool],
-) -> bytes | None:
+def _make_card(
+    src_img: Image.Image,
+    size: tuple[int, int],
+    radius: int,
+    blur_radius: float = 0.0,
+    dim_alpha: int = 0,
+    shadow_alpha: int = 130,
+) -> tuple[Image.Image, Image.Image]:
+    w, h = size
+    card = ImageOps.fit(src_img.convert("RGB"), (w, h), method=Image.Resampling.LANCZOS).convert("RGBA")
+    if blur_radius > 0:
+        card = card.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+
+    if dim_alpha > 0:
+        veil = Image.new("RGBA", (w, h), (22, 16, 12, dim_alpha))
+        card = Image.alpha_composite(card, veil)
+
+    mask = _rounded_mask((w, h), radius=radius)
+    card.putalpha(mask)
+
+    shadow = Image.new("RGBA", (w + 44, h + 44), (0, 0, 0, 0))
+    sdraw = ImageDraw.Draw(shadow)
+    sdraw.rounded_rectangle([(22, 26), (22 + w, 26 + h)], radius=radius, fill=(0, 0, 0, shadow_alpha))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=16))
+    return card, shadow
+
+
+def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
     if not photo_url:
         return None
     try:
@@ -1053,29 +553,37 @@ def build_banner_image(
         src_img = Image.open(BytesIO(resp.content)).convert("RGB")
 
         width, height = 1200, 600
-        left_w = 440
-        seed = _seed_from_title(clean_title_for_logo(title) or title)
+        seed = _seed_from_title(clean_title_for_key(title) or title)
+        dominant_rgb, accent_rgb = extract_palette(src_img)
 
-        dominant_rgb, accent_rgb, light_theme = extract_palette(src_img)
-        logo_img = get_anime_logo(ep, title, logo_cache, custom_logos, custom_logos_dirty)
-        logo_primary_rgb, logo_secondary_rgb = extract_logo_colors(logo_img, accent_rgb)
+        canvas = build_triptych_backdrop(width, height, src_img, dominant_rgb, accent_rgb, seed)
 
-        canvas_rgba = build_dynamic_backdrop(
-            width,
-            height,
-            dominant_rgb,
-            accent_rgb,
-            logo_primary_rgb,
-            logo_secondary_rgb,
-            light_theme,
-            seed,
-        )
-        canvas_rgba = draw_poster_card(canvas_rgba, src_img, accent_rgb, seed)
-        canvas_rgba = draw_logo_or_title(canvas_rgba, title, left_w=left_w, logo_img=logo_img, light_theme=light_theme)
+        # Card laterali (sinistra e destra)
+        side_w, side_h = 264, 384
+        side_y = (height - side_h) // 2
+        left_x = 84
+        right_x = width - 84 - side_w
 
-        canvas = canvas_rgba.convert("RGB")
+        left_card, left_shadow = _make_card(src_img, (side_w, side_h), radius=20, blur_radius=2.2, dim_alpha=88, shadow_alpha=95)
+        right_card, right_shadow = _make_card(src_img, (side_w, side_h), radius=20, blur_radius=2.2, dim_alpha=88, shadow_alpha=95)
+
+        canvas.alpha_composite(left_shadow, dest=(left_x - 22, side_y - 22))
+        canvas.alpha_composite(left_card, dest=(left_x, side_y))
+
+        canvas.alpha_composite(right_shadow, dest=(right_x - 22, side_y - 22))
+        canvas.alpha_composite(right_card, dest=(right_x, side_y))
+
+        # Card centrale in primo piano
+        center_w, center_h = 376, 536
+        center_x = (width - center_w) // 2
+        center_y = (height - center_h) // 2
+
+        center_card, center_shadow = _make_card(src_img, (center_w, center_h), radius=24, blur_radius=0.0, dim_alpha=0, shadow_alpha=155)
+        canvas.alpha_composite(center_shadow, dest=(center_x - 22, center_y - 22))
+        canvas.alpha_composite(center_card, dest=(center_x, center_y))
+
         out = BytesIO()
-        canvas.save(out, format="JPEG", quality=92, optimize=True)
+        canvas.convert("RGB").save(out, format="JPEG", quality=92, optimize=True)
         return out.getvalue()
     except Exception as exc:
         print(f"Errore generazione banner: {exc}")
@@ -1107,194 +615,6 @@ def telegram_post_with_retry(
     return None
 
 
-def send_dm_text(text: str, reply_to_message_id: int | None = None) -> int | None:
-    if not ADMIN_CHAT_ID:
-        return None
-    api_base = f"https://api.telegram.org/bot{BOT_TOKEN}"
-    payload: dict = {
-        "chat_id": ADMIN_CHAT_ID,
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    if reply_to_message_id is not None:
-        payload["reply_to_message_id"] = reply_to_message_id
-
-    resp = telegram_post_with_retry(f"{api_base}/sendMessage", json_payload=payload)
-    if resp is None or not resp.ok:
-        return None
-    try:
-        body = resp.json()
-        if body.get("ok"):
-            return body.get("result", {}).get("message_id")
-    except Exception:
-        pass
-    return None
-
-
-def parse_key_url_pairs_from_text(text: str) -> list[tuple[str, str]]:
-    raw_lines = [line.strip() for line in text.splitlines() if line.strip()]
-    pairs: list[tuple[str, str]] = []
-    idx = 0
-
-    while idx < len(raw_lines):
-        line = raw_lines[idx]
-        m = KEY_URL_LINE_REGEX.match(line)
-        if m:
-            raw_key = m.group(1).strip().lower()
-            inline_url = (m.group(2) or "").strip()
-
-            next_url = ""
-            if idx + 1 < len(raw_lines):
-                nxt = raw_lines[idx + 1].strip()
-                if not KEY_URL_LINE_REGEX.match(nxt) and not URL_REGEX.match(nxt) and (
-                    nxt.startswith("/") or (inline_url and not inline_url.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")))
-                ):
-                    next_url = nxt
-                    idx += 1
-
-            combined_url = f"{inline_url}{next_url}".strip().rstrip(".,;:!?")
-            if raw_key and re.match(r"^https?://\S+$", combined_url, flags=re.IGNORECASE):
-                pairs.append((raw_key, combined_url))
-            idx += 1
-            continue
-
-        if line.endswith(":") and len(line) > 1 and idx + 1 < len(raw_lines):
-            raw_key = line[:-1].strip().lower()
-            nxt = raw_lines[idx + 1].strip()
-            url_matches = URL_REGEX.findall(nxt)
-            if raw_key and url_matches:
-                pairs.append((raw_key, url_matches[0].rstrip(".,;:!?")))
-                idx += 2
-                continue
-
-        idx += 1
-
-    return pairs
-
-
-def process_dm_replies(
-    dm_state: dict,
-    custom_logos: dict[str, dict],
-    custom_logos_dirty: list[bool],
-    dm_state_dirty: list[bool],
-    updated_logo_keys: set[str],
-) -> None:
-    if not ADMIN_CHAT_ID:
-        return
-
-    api_base = f"https://api.telegram.org/bot{BOT_TOKEN}"
-    offset = int(dm_state.get("last_update_id") or 0) + 1
-
-    try:
-        resp = requests.get(
-            f"{api_base}/getUpdates",
-            params={"offset": offset, "timeout": 5, "allowed_updates": json.dumps(["message"])},
-            timeout=20,
-        )
-        if not resp.ok:
-            return
-        body = resp.json()
-        if not body.get("ok"):
-            return
-        updates = body.get("result") or []
-    except Exception:
-        return
-
-    max_seen_update_id = int(dm_state.get("last_update_id") or 0)
-    queue: list[dict] = list(dm_state.get("pending_queue") or [])
-
-    for upd in updates:
-        if not isinstance(upd, dict):
-            continue
-        upd_id = int(upd.get("update_id") or 0)
-        if upd_id > max_seen_update_id:
-            max_seen_update_id = upd_id
-            dm_state_dirty[0] = True
-
-        msg = upd.get("message")
-        if not isinstance(msg, dict):
-            continue
-        chat = msg.get("chat") or {}
-        if str(chat.get("id") or "") != ADMIN_CHAT_ID:
-            continue
-        text = str(msg.get("text") or msg.get("caption") or "").strip()
-        if not text:
-            continue
-
-        reply_to = msg.get("reply_to_message")
-        replied_mid = reply_to.get("message_id") if isinstance(reply_to, dict) else None
-
-        kv_pairs = parse_key_url_pairs_from_text(text)
-        if kv_pairs:
-            updated_items: list[str] = []
-            handled_keys = set(k for k, _ in kv_pairs)
-            queue = [q for q in queue if str(q.get("key") or "").strip().lower() not in handled_keys]
-            for key, logo_url in kv_pairs:
-                custom_logos[key] = {"fanart": False, "url": logo_url}
-                updated_logo_keys.add(key)
-                updated_items.append(f"• <code>{html.escape(key)}</code> → {html.escape(logo_url)}")
-            custom_logos_dirty[0] = True
-            dm_state_dirty[0] = True
-            send_dm_text(
-                "✅ Loghi aggiornati su <code>custom_logos.json</code>:\n" + "\n".join(updated_items),
-                reply_to_message_id=msg.get("message_id"),
-            )
-            continue
-
-        matches = URL_REGEX.findall(text)
-        if not matches:
-            continue
-        logo_url = matches[0].rstrip(".,;:!?")
-        if not queue:
-            continue
-        target_idx = 0
-        if replied_mid is not None:
-            for idx, q_item in enumerate(queue):
-                if q_item.get("message_id") == replied_mid:
-                    target_idx = idx
-                    break
-        target = queue.pop(target_idx)
-        key = str(target["key"]).strip().lower()
-        custom_logos[key] = {"fanart": False, "url": logo_url}
-        updated_logo_keys.add(key)
-        custom_logos_dirty[0] = True
-        dm_state_dirty[0] = True
-
-    dm_state["last_update_id"] = max_seen_update_id
-    dm_state["pending_queue"] = queue
-
-
-def notify_missing_custom_logos(
-    dm_state: dict,
-    custom_logos: dict[str, dict],
-    dm_state_dirty: list[bool],
-) -> None:
-    if not ADMIN_CHAT_ID:
-        return
-    requested_set = set(str(x).strip().lower() for x in (dm_state.get("requested_keys") or []) if str(x).strip())
-    queue: list[dict] = list(dm_state.get("pending_queue") or [])
-    queued_keys = set(str(item.get("key") or "").strip().lower() for item in queue)
-
-    for key in sorted(custom_logos.keys()):
-        entry = custom_logos[key]
-        if bool(entry.get("fanart", False)) or str(entry.get("url") or "").strip():
-            continue
-        if key in requested_set or key in queued_keys:
-            continue
-        mid = send_dm_text(
-            f"🖼️ Nessun logo trovato su Fanart.tv per <b>{html.escape(key)}</b>.\n"
-            f"Rispondi a questo messaggio con l'URL diretto, oppure scrivi <code>{html.escape(key)}: URL</code>."
-        )
-        requested_set.add(key)
-        queue.append({"key": key, "title": key, "message_id": mid})
-        dm_state_dirty[0] = True
-        time.sleep(0.5)
-
-    dm_state["requested_keys"] = sorted(requested_set)
-    dm_state["pending_queue"] = queue
-
-
 def send_text_message(api_base: str, text: str, reply_markup: dict) -> int | None:
     resp = telegram_post_with_retry(
         f"{api_base}/sendMessage",
@@ -1314,20 +634,14 @@ def send_text_message(api_base: str, text: str, reply_markup: dict) -> int | Non
         return None
 
 
-def send_telegram_item(
-    ep: dict,
-    logo_cache: dict[str, Image.Image | None],
-    custom_logos: dict[str, dict],
-    custom_logos_dirty: list[bool],
-) -> tuple[bool, int | None, str, bool]:
+def send_telegram_item(ep: dict) -> tuple[bool, int | None, bool]:
     raw_title = str(ep.get("title") or "Nuovo episodio").strip()
     caption = format_caption(ep)
     reply_markup = build_reply_markup(ep)
     photo_url = build_image_url(ep)
-    logo_key = get_logo_key(raw_title)
     api_base = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
-    banner_bytes = build_banner_image(ep, photo_url, raw_title, logo_cache, custom_logos, custom_logos_dirty)
+    banner_bytes = build_banner_image(ep, photo_url, raw_title)
     if banner_bytes:
         resp = telegram_post_with_retry(
             f"{api_base}/sendPhoto",
@@ -1341,7 +655,7 @@ def send_telegram_item(
         )
         if resp is not None and resp.ok and resp.json().get("ok", False):
             mid = resp.json().get("result", {}).get("message_id")
-            return True, mid, logo_key, True
+            return True, mid, True
 
     if photo_url:
         resp = telegram_post_with_retry(
@@ -1356,22 +670,14 @@ def send_telegram_item(
         )
         if resp is not None and resp.ok and resp.json().get("ok", False):
             mid = resp.json().get("result", {}).get("message_id")
-            return True, mid, logo_key, False
+            return True, mid, False
 
     mid = send_text_message(api_base, caption, reply_markup)
-    return mid is not None, mid, logo_key, False
+    return mid is not None, mid, False
 
 
-def edit_telegram_banner(
-    message_id: int,
-    ep: dict,
-    photo_url: str,
-    title: str,
-    logo_cache: dict[str, Image.Image | None],
-    custom_logos: dict[str, dict],
-    custom_logos_dirty: list[bool],
-) -> bool:
-    banner_bytes = build_banner_image(ep, photo_url, title, logo_cache, custom_logos, custom_logos_dirty)
+def edit_telegram_banner(message_id: int, ep: dict, photo_url: str, title: str) -> bool:
+    banner_bytes = build_banner_image(ep, photo_url, title)
     if not banner_bytes:
         return False
 
@@ -1408,10 +714,6 @@ def refresh_existing_messages(
     episodes: list[dict],
     sent_messages: dict[str, dict],
     sent_messages_dirty: list[bool],
-    updated_logo_keys: set[str],
-    logo_cache: dict[str, Image.Image | None],
-    custom_logos: dict[str, dict],
-    custom_logos_dirty: list[bool],
 ) -> None:
     if not sent_messages:
         return
@@ -1423,48 +725,27 @@ def refresh_existing_messages(
 
     updated_count = 0
     for ep_id, info in sent_messages.items():
-        msg_logo_key = str(info.get("logo_key") or "").strip().lower()
         prev_photo_url = str(info.get("photo_url") or "").strip()
-        prev_logo_sig = str(info.get("logo_sig") or "").strip()
-        current_logo_sig = get_logo_signature(msg_logo_key, custom_logos)
-
         ep = ep_by_id.get(ep_id) or ep_by_id.get(str(info.get("hash") or "").strip().lower())
         new_photo_url = build_image_url(ep) if ep else prev_photo_url
 
-        logo_changed = bool(
-            (updated_logo_keys and msg_logo_key in updated_logo_keys)
-            or (current_logo_sig and current_logo_sig != prev_logo_sig)
-        )
-        cover_changed = bool(ep and new_photo_url and new_photo_url != prev_photo_url)
-
-        if not logo_changed and not cover_changed:
+        if not (ep and new_photo_url and new_photo_url != prev_photo_url):
             continue
-
         if not info.get("has_banner"):
             continue
 
         effective_ep = ep or {
             "id": ep_id,
-            "title": info.get("title") or msg_logo_key,
+            "title": info.get("title") or "",
             "episode": info.get("episode") or "",
             "hash": info.get("hash") or "",
             "image": prev_photo_url,
         }
-        effective_photo_url = new_photo_url or prev_photo_url
-        raw_title = str(effective_ep.get("title") or msg_logo_key).strip()
+        raw_title = str(effective_ep.get("title") or "").strip()
         message_id = int(info["message_id"])
 
-        if edit_telegram_banner(
-            message_id,
-            effective_ep,
-            effective_photo_url,
-            raw_title,
-            logo_cache,
-            custom_logos,
-            custom_logos_dirty,
-        ):
-            info["photo_url"] = effective_photo_url
-            info["logo_sig"] = get_logo_signature(msg_logo_key, custom_logos)
+        if edit_telegram_banner(message_id, effective_ep, new_photo_url, raw_title):
+            info["photo_url"] = new_photo_url
             if ep:
                 info["title"] = str(ep.get("title") or info.get("title") or "").strip()
                 info["episode"] = str(ep.get("episode") or info.get("episode") or "").strip()
@@ -1479,15 +760,8 @@ def refresh_existing_messages(
 
 
 def main() -> None:
-    custom_logos = load_custom_logos()
-    custom_logos_dirty = [False]
-    dm_state = load_dm_state()
-    dm_state_dirty = [False]
     sent_messages = load_sent_messages()
     sent_messages_dirty = [False]
-    updated_logo_keys: set[str] = set()
-
-    process_dm_replies(dm_state, custom_logos, custom_logos_dirty, dm_state_dirty, updated_logo_keys)
 
     res = requests.get(FEED_URL, headers=HEADERS, timeout=30)
     res.raise_for_status()
@@ -1531,7 +805,6 @@ def main() -> None:
         unseen_episodes.append(ep)
 
     batches = coalesce_episodes_for_run(unseen_episodes)
-    logo_cache: dict[str, Image.Image | None] = {}
     new_sent = 0
 
     for merged_ep, members in batches:
@@ -1539,7 +812,7 @@ def main() -> None:
         if not ep_id:
             continue
 
-        ok, mid, logo_key, has_banner = send_telegram_item(merged_ep, logo_cache, custom_logos, custom_logos_dirty)
+        ok, mid, has_banner = send_telegram_item(merged_ep)
         if ok:
             for member in members:
                 for k in expand_range_episode_keys(member):
@@ -1551,8 +824,6 @@ def main() -> None:
             if mid is not None:
                 sent_messages[ep_id] = {
                     "message_id": mid,
-                    "logo_key": logo_key,
-                    "logo_sig": get_logo_signature(logo_key, custom_logos),
                     "photo_url": build_image_url(merged_ep),
                     "title": str(merged_ep.get("title") or "").strip(),
                     "episode": str(merged_ep.get("episode") or "").strip(),
@@ -1567,32 +838,8 @@ def main() -> None:
         [ep for ep in episodes if isinstance(ep, dict)],
         sent_messages,
         sent_messages_dirty,
-        updated_logo_keys,
-        logo_cache,
-        custom_logos,
-        custom_logos_dirty,
     )
 
-    preview_items: list = []
-    if isinstance(payload, dict):
-        for extra_key in ("upcoming", "recentAdditions", "recent_additions", "calendar"):
-            extra_val = payload.get(extra_key)
-            if isinstance(extra_val, list):
-                preview_items.extend(extra_val)
-
-    for item in preview_items:
-        if not isinstance(item, dict):
-            continue
-        preview_title = str(item.get("title") or "").strip()
-        if preview_title:
-            get_anime_logo(item, preview_title, logo_cache, custom_logos, custom_logos_dirty)
-
-    notify_missing_custom_logos(dm_state, custom_logos, dm_state_dirty)
-
-    if custom_logos_dirty[0]:
-        save_custom_logos(custom_logos)
-    if dm_state_dirty[0]:
-        save_dm_state(dm_state)
     if sent_messages_dirty[0]:
         save_sent_messages(sent_messages)
     if new_sent > 0:
