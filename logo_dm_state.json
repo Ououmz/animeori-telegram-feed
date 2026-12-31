@@ -27,6 +27,7 @@
     "mercedes and the waning moon: the dungeoneering feats of a discarded vampire aristocrat",
     "mob-gao reijou: otome game sekai no akuyaku reijou ni tensei shita noni doushite kou natta",
     "mobile suit gundam: hathaway - the sorcery of nymph circe",
+    "monogatari series: off & monster season - wazamonogatari: karen ogre",
     "mononoke the movie: chapter iii - the curse of the serpent",
     "monster strike: mera×death - shinigami to boku no ijou na koi",
     "moon mask rider",
@@ -343,6 +344,11 @@
       "key": "zombie no afureta sekai de ore dake ga osowarenai",
       "title": "zombie no afureta sekai de ore dake ga osowarenai",
       "message_id": 964
+    },
+    {
+      "key": "monogatari series: off & monster season - wazamonogatari: karen ogre",
+      "title": "monogatari series: off & monster season - wazamonogatari: karen ogre",
+      "message_id": 980
     }
   ]
 }
