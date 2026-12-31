@@ -399,6 +399,16 @@
     "hash": "#/watch/one-piece-ita.d5nahE/TfJE07?ep=959",
     "has_banner": true
   },
+  "one-piece-ita.d5nahE-961-962": {
+    "message_id": 4598,
+    "logo_key": "one piece",
+    "logo_sig": "0|https://i.ibb.co/jkZ1v4fY/Senza-titolo-528-20261127135254.png",
+    "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYBZcIwQMLE9CXlUJcQ.jpg",
+    "title": "One Piece (ITA)",
+    "episode": "961-962",
+    "hash": "#/watch/one-piece-ita.d5nahE/Ow-zjA?ep=961",
+    "has_banner": true
+  },
   "onegai-aipri.xMK9p-38": {
     "message_id": 4507,
     "logo_key": "onegai aipri",
@@ -577,6 +587,16 @@
     "title": "Star Gate",
     "episode": "1",
     "hash": "#/watch/star-gate.Is64-/3CtXNgiVSz?ep=1",
+    "has_banner": true
+  },
+  "star-gate.Is64--2": {
+    "message_id": 4599,
+    "logo_key": "star gate",
+    "logo_sig": "0|",
+    "photo_url": "https://animeori.ai.studio/media/animeori/animeori-IAFYEQ07Bhk-X0tGCF9XHFcvBwQIEiAABSlLBQpOXl9RVy8KAAMAYDsae1FJRwtCVw.jpg",
+    "title": "Star Gate",
+    "episode": "2",
+    "hash": "#/watch/star-gate.Is64-/o5mCOofBw3?ep=2",
     "has_banner": true
   },
   "suikoden-the-anime.j3VlW-12": {
