@@ -32,6 +32,7 @@
     "monster strike: mera×death - shinigami to boku no ijou na koi",
     "moon mask rider",
     "multi-mind mayhem",
+    "multi-mind mayhem: isekai tensei soudouki",
     "murciélago",
     "my sword saint master is too cute to live with!",
     "no doubt in us 2",
@@ -349,6 +350,11 @@
       "key": "monogatari series: off & monster season - wazamonogatari: karen ogre",
       "title": "monogatari series: off & monster season - wazamonogatari: karen ogre",
       "message_id": 980
+    },
+    {
+      "key": "multi-mind mayhem: isekai tensei soudouki",
+      "title": "multi-mind mayhem: isekai tensei soudouki",
+      "message_id": 981
     }
   ]
 }
