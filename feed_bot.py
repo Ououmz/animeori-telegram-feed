@@ -218,59 +218,8 @@ def expand_range_episode_keys(ep: dict) -> list[str]:
 
 
 def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dict]]]:
-    groups: list[list[dict]] = []
-
-    for ep in episodes:
-        raw_title = str(ep.get("title") or "").strip()
-        series_key = clean_title_for_key(raw_title).strip().lower()
-        dub_key = "ita" if is_dub_ita(raw_title) else "sub"
-        start_num, end_num = _episode_bounds(ep)
-
-        merged = False
-        if groups and series_key and start_num is not None and end_num is not None:
-            prev_group = groups[-1]
-            prev_ep = prev_group[-1]
-            prev_title = str(prev_ep.get("title") or "").strip()
-            prev_series_key = clean_title_for_key(prev_title).strip().lower()
-            prev_dub_key = "ita" if is_dub_ita(prev_title) else "sub"
-            _, prev_end = _episode_bounds(prev_ep)
-
-            if (
-                prev_series_key == series_key
-                and prev_dub_key == dub_key
-                and prev_end is not None
-                and start_num == prev_end + 1
-            ):
-                prev_group.append(ep)
-                merged = True
-
-        if not merged:
-            groups.append([ep])
-
-    result: list[tuple[dict, list[dict]]] = []
-    for group in groups:
-        if len(group) == 1:
-            result.append((group[0], group))
-            continue
-
-        first_ep = group[0]
-        last_ep = group[-1]
-        first_start, _ = _episode_bounds(first_ep)
-        _, last_end = _episode_bounds(last_ep)
-
-        merged_ep = dict(last_ep)
-        if str(first_ep.get("hash") or "").strip():
-            merged_ep["hash"] = str(first_ep.get("hash") or "").strip()
-        if str(first_ep.get("id") or "").strip():
-            merged_ep["id"] = str(first_ep.get("id") or "").strip()
-        if first_start is not None and last_end is not None and last_end > first_start:
-            merged_ep["episode"] = f"{first_start}-{last_end}"
-            merged_ep["episodeStart"] = first_start
-            merged_ep["episodeEnd"] = last_end
-
-        result.append((merged_ep, group))
-
-    return result
+    """Non accorpa episodi separati del feed: rispetta solo gli intervalli già presenti in /episodes-feed.json."""
+    return [(ep, [ep]) for ep in episodes]
 
 
 def _truthy_flag(val: object) -> bool:
@@ -483,7 +432,6 @@ def build_triptych_backdrop(
     accent_rgb: tuple[int, int, int],
     seed: int,
 ) -> Image.Image:
-    # Sfocatura ambientale derivata dal poster
     ambient = ImageOps.fit(src_img.convert("RGB"), (width, height), method=Image.Resampling.BILINEAR)
     ambient = ambient.filter(ImageFilter.GaussianBlur(radius=42)).convert("RGBA")
 
@@ -495,7 +443,6 @@ def build_triptych_backdrop(
     ))
     canvas = Image.alpha_composite(ambient, tint)
 
-    # Glow caldo centrale/laterale
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(glow)
     cx = width // 2 + ((seed % 60) - 30)
@@ -508,7 +455,6 @@ def build_triptych_backdrop(
     glow = glow.filter(ImageFilter.GaussianBlur(radius=48))
     canvas = Image.alpha_composite(canvas, glow)
 
-    # Vignettatura scura per far risaltare il trittico
     vignette = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     vdraw = ImageDraw.Draw(vignette)
     vdraw.rectangle([(0, 0), (width, 48)], fill=(0, 0, 0, 65))
@@ -558,7 +504,6 @@ def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
 
         canvas = build_triptych_backdrop(width, height, src_img, dominant_rgb, accent_rgb, seed)
 
-        # Card laterali (sinistra e destra)
         side_w, side_h = 264, 384
         side_y = (height - side_h) // 2
         left_x = 84
@@ -573,7 +518,6 @@ def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
         canvas.alpha_composite(right_shadow, dest=(right_x - 22, side_y - 22))
         canvas.alpha_composite(right_card, dest=(right_x, side_y))
 
-        # Card centrale in primo piano
         center_w, center_h = 376, 536
         center_x = (width - center_w) // 2
         center_y = (height - center_h) // 2
@@ -844,7 +788,7 @@ def main() -> None:
         save_sent_messages(sent_messages)
     if new_sent > 0:
         save_seen(seen)
-        print(f"Pubblicati {new_sent} nuovi invii (inclusi eventuali intervalli accorpati).")
+        print(f"Pubblicati {new_sent} nuovi invii.")
     else:
         print("Nessun nuovo episodio da pubblicare.")
 
