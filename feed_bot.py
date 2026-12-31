@@ -392,7 +392,7 @@ def extract_palette(src_img: Image.Image) -> tuple[tuple[int, int, int], tuple[i
     palette_counts = quant.getcolors(maxcolors=128) or []
     palette_counts.sort(key=lambda item: item[0], reverse=True)
 
-    dominant_rgb = palette_counts[0][1] if palette_counts else (58, 38, 22)
+    dominant_rgb = palette_counts[0][1] if palette_counts else (48, 34, 24)
     accent_rgb = dominant_rgb
     best_score = -1.0
 
@@ -430,77 +430,63 @@ def build_triptych_backdrop(
     src_img: Image.Image,
     dominant_rgb: tuple[int, int, int],
     accent_rgb: tuple[int, int, int],
+    seed: int,
 ) -> Image.Image:
-    # Sfondo sfocato morbido con gradiente verticale verso il basso scuro (stile 1000005558_2.jpg)
     ambient = ImageOps.fit(src_img.convert("RGB"), (width, height), method=Image.Resampling.BILINEAR)
-    ambient = ambient.filter(ImageFilter.GaussianBlur(radius=64)).convert("RGBA")
+    ambient = ambient.filter(ImageFilter.GaussianBlur(radius=42)).convert("RGBA")
 
-    # Tinta cromatica derivata dall'anime, non troppo opaca così il glow resta vivo
     tint = Image.new("RGBA", (width, height), (
-        _clamp_channel(dominant_rgb[0] * 0.34 + 16),
-        _clamp_channel(dominant_rgb[1] * 0.24 + 10),
-        _clamp_channel(dominant_rgb[2] * 0.16 + 7),
-        148,
+        _clamp_channel(dominant_rgb[0] * 0.28 + 14),
+        _clamp_channel(dominant_rgb[1] * 0.24 + 12),
+        _clamp_channel(dominant_rgb[2] * 0.22 + 10),
+        195,
     ))
     canvas = Image.alpha_composite(ambient, tint)
 
-    # Glow radiale centrale/laterale per illuminare le card laterali
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(glow)
-    cx = width // 2
-    cy = int(height * 0.46)
-    for rad, alpha in ((560, 26), (390, 44), (240, 62)):
+    cx = width // 2 + ((seed % 60) - 30)
+    cy = height // 2
+    for rad, alpha in ((440, 28), (300, 48), (180, 68)):
         gdraw.ellipse(
-            (cx - rad, cy - int(rad * 0.68), cx + rad, cy + int(rad * 0.68)),
+            (cx - rad, cy - int(rad * 0.65), cx + rad, cy + int(rad * 0.65)),
             fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], alpha),
         )
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=62))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=48))
     canvas = Image.alpha_composite(canvas, glow)
 
-    # Gradiente verticale scuro in basso (come nel riferimento)
-    grad = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    g_draw = ImageDraw.Draw(grad)
-    for y in range(height):
-        t = y / float(max(1, height - 1))
-        if t < 0.55:
-            a = int(12 * (t / 0.55))
-        else:
-            a = int(12 + 128 * ((t - 0.55) / 0.45))
-        g_draw.line([(0, y), (width, y)], fill=(12, 9, 8, a))
-    canvas = Image.alpha_composite(canvas, grad)
-
-    return canvas
+    vignette = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    vdraw = ImageDraw.Draw(vignette)
+    vdraw.rectangle([(0, 0), (width, 48)], fill=(0, 0, 0, 65))
+    vdraw.rectangle([(0, height - 48), (width, height)], fill=(0, 0, 0, 85))
+    vignette = vignette.filter(ImageFilter.GaussianBlur(radius=24))
+    return Image.alpha_composite(canvas, vignette)
 
 
-def _make_side_card(src_img: Image.Image, size: tuple[int, int], radius: int) -> tuple[Image.Image, Image.Image]:
+def _make_card(
+    src_img: Image.Image,
+    size: tuple[int, int],
+    radius: int,
+    blur_radius: float = 0.0,
+    dim_alpha: int = 0,
+    shadow_alpha: int = 130,
+) -> tuple[Image.Image, Image.Image]:
     w, h = size
     card = ImageOps.fit(src_img.convert("RGB"), (w, h), method=Image.Resampling.LANCZOS).convert("RGBA")
-    # Blur leggero + velo caldo/scuro trasparente per fondersi con lo sfondo
-    card = card.filter(ImageFilter.GaussianBlur(radius=1.4))
-    veil = Image.new("RGBA", (w, h), (35, 22, 14, 58))
-    card = Image.alpha_composite(card, veil)
+    if blur_radius > 0:
+        card = card.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+
+    if dim_alpha > 0:
+        veil = Image.new("RGBA", (w, h), (22, 16, 12, dim_alpha))
+        card = Image.alpha_composite(card, veil)
 
     mask = _rounded_mask((w, h), radius=radius)
     card.putalpha(mask)
 
-    # Bordo/alone leggerissimo
-    shadow = Image.new("RGBA", (w + 36, h + 36), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", (w + 44, h + 44), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(shadow)
-    sdraw.rounded_rectangle([(18, 20), (18 + w, 20 + h)], radius=radius, fill=(0, 0, 0, 58))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=14))
-    return card, shadow
-
-
-def _make_center_card(src_img: Image.Image, size: tuple[int, int], radius: int) -> tuple[Image.Image, Image.Image]:
-    w, h = size
-    card = ImageOps.fit(src_img.convert("RGB"), (w, h), method=Image.Resampling.LANCZOS).convert("RGBA")
-    mask = _rounded_mask((w, h), radius=radius)
-    card.putalpha(mask)
-
-    shadow = Image.new("RGBA", (w + 56, h + 56), (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(shadow)
-    sdraw.rounded_rectangle([(28, 32), (28 + w, 32 + h)], radius=radius, fill=(0, 0, 0, 145))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=20))
+    sdraw.rounded_rectangle([(22, 26), (22 + w, 26 + h)], radius=radius, fill=(0, 0, 0, shadow_alpha))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=16))
     return card, shadow
 
 
@@ -513,36 +499,35 @@ def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
         src_img = Image.open(BytesIO(resp.content)).convert("RGB")
 
         width, height = 1200, 600
+        seed = _seed_from_title(clean_title_for_key(title) or title)
         dominant_rgb, accent_rgb = extract_palette(src_img)
 
-        canvas = build_triptych_backdrop(width, height, src_img, dominant_rgb, accent_rgb)
+        canvas = build_triptych_backdrop(width, height, src_img, dominant_rgb, accent_rgb, seed)
 
-        # Card laterali: più larghe e sfocate/attenuate come nell'allegato
-        side_w, side_h = 296, 404
-        side_y = (height - side_h) // 2 + 6
-        left_x = 68
-        right_x = width - 68 - side_w
+        side_w, side_h = 264, 384
+        side_y = (height - side_h) // 2
+        left_x = 84
+        right_x = width - 84 - side_w
 
-        left_card, left_shadow = _make_side_card(src_img, (side_w, side_h), radius=18)
-        right_card, right_shadow = _make_side_card(src_img, (side_w, side_h), radius=18)
+        left_card, left_shadow = _make_card(src_img, (side_w, side_h), radius=20, blur_radius=2.2, dim_alpha=88, shadow_alpha=95)
+        right_card, right_shadow = _make_card(src_img, (side_w, side_h), radius=20, blur_radius=2.2, dim_alpha=88, shadow_alpha=95)
 
-        canvas.alpha_composite(left_shadow, dest=(left_x - 18, side_y - 18))
+        canvas.alpha_composite(left_shadow, dest=(left_x - 22, side_y - 22))
         canvas.alpha_composite(left_card, dest=(left_x, side_y))
 
-        canvas.alpha_composite(right_shadow, dest=(right_x - 18, side_y - 18))
+        canvas.alpha_composite(right_shadow, dest=(right_x - 22, side_y - 22))
         canvas.alpha_composite(right_card, dest=(right_x, side_y))
 
-        # Card centrale: quasi a filo verticale (94% altezza) e nitida
-        center_w, center_h = 392, 564
+        center_w, center_h = 376, 536
         center_x = (width - center_w) // 2
         center_y = (height - center_h) // 2
 
-        center_card, center_shadow = _make_center_card(src_img, (center_w, center_h), radius=20)
-        canvas.alpha_composite(center_shadow, dest=(center_x - 28, center_y - 26))
+        center_card, center_shadow = _make_card(src_img, (center_w, center_h), radius=24, blur_radius=0.0, dim_alpha=0, shadow_alpha=155)
+        canvas.alpha_composite(center_shadow, dest=(center_x - 22, center_y - 22))
         canvas.alpha_composite(center_card, dest=(center_x, center_y))
 
         out = BytesIO()
-        canvas.convert("RGB").save(out, format="JPEG", quality=93, optimize=True)
+        canvas.convert("RGB").save(out, format="JPEG", quality=92, optimize=True)
         return out.getvalue()
     except Exception as exc:
         print(f"Errore generazione banner: {exc}")
