@@ -5,7 +5,7 @@ import json
 import os
 import re
 import time
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -418,7 +418,7 @@ def extract_palette(src_img: Image.Image) -> tuple[tuple[int, int, int], tuple[i
         accent_rgb = (_clamp_channel(r_a * scale), _clamp_channel(g_a * scale), _clamp_channel(b_a * scale))
 
     luma_dom = 0.299 * dominant_rgb[0] + 0.587 * dominant_rgb[1] + 0.114 * dominant_rgb[2]
-    use_light_theme = luma_dom > 175.0
+    use_light_theme = luma_dom > 205.0
     return dominant_rgb, accent_rgb, use_light_theme
 
 
@@ -437,28 +437,28 @@ def build_geometric_backdrop(
     light_theme: bool,
     seed: int,
 ) -> Image.Image:
-    """Sfondo geometrico della grafica precedente (senza poster sfocato)."""
+    """Sfondo geometrico stratificato con gradiente, glow, fasce diagonali e texture leggera."""
     if light_theme:
         base_top = (
-            _clamp_channel(238 + (dominant_rgb[0] - 200) * 0.12),
-            _clamp_channel(240 + (dominant_rgb[1] - 200) * 0.12),
-            _clamp_channel(246 + (dominant_rgb[2] - 200) * 0.12),
+            _clamp_channel(236 + (dominant_rgb[0] - 200) * 0.10),
+            _clamp_channel(238 + (dominant_rgb[1] - 200) * 0.10),
+            _clamp_channel(244 + (dominant_rgb[2] - 200) * 0.10),
         )
         base_bot = (
-            _clamp_channel(214 + (accent_rgb[0] - 128) * 0.18),
-            _clamp_channel(218 + (accent_rgb[1] - 128) * 0.18),
-            _clamp_channel(228 + (accent_rgb[2] - 128) * 0.18),
+            _clamp_channel(212 + (accent_rgb[0] - 128) * 0.16),
+            _clamp_channel(216 + (accent_rgb[1] - 128) * 0.16),
+            _clamp_channel(226 + (accent_rgb[2] - 128) * 0.16),
         )
     else:
         base_top = (
-            _clamp_channel(dominant_rgb[0] * 0.26 + 14),
-            _clamp_channel(dominant_rgb[1] * 0.26 + 15),
-            _clamp_channel(dominant_rgb[2] * 0.30 + 22),
+            _clamp_channel(dominant_rgb[0] * 0.25 + 14),
+            _clamp_channel(dominant_rgb[1] * 0.25 + 15),
+            _clamp_channel(dominant_rgb[2] * 0.29 + 22),
         )
         base_bot = (
-            _clamp_channel(dominant_rgb[0] * 0.14 + 8),
-            _clamp_channel(dominant_rgb[1] * 0.14 + 9),
-            _clamp_channel(dominant_rgb[2] * 0.18 + 14),
+            _clamp_channel(dominant_rgb[0] * 0.12 + 7),
+            _clamp_channel(dominant_rgb[1] * 0.12 + 8),
+            _clamp_channel(dominant_rgb[2] * 0.16 + 12),
         )
 
     backdrop = Image.new("RGBA", (width, height), (0, 0, 0, 255))
@@ -470,22 +470,23 @@ def build_geometric_backdrop(
         b = _clamp_channel(base_top[2] * (1.0 - t) + base_bot[2] * t)
         draw.line([(0, y), (width, y)], fill=(r, g, b, 255))
 
+    # Glow radiale centrato dietro al trittico
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(glow)
-    center_x = (width // 2) + ((seed % 110) - 55)
-    center_y = (height // 2) + (((seed >> 3) % 90) - 45)
-    base_alpha = 52 if light_theme else 74
+    center_x = (width // 2) + ((seed % 70) - 35)
+    center_y = (height // 2) + (((seed >> 3) % 50) - 25)
+    base_alpha = 56 if light_theme else 84
 
-    for rad, mult in ((390, 0.28), (275, 0.55), (175, 0.90), (105, 1.0)):
+    for rad, mult in ((440, 0.26), (310, 0.52), (200, 0.85), (120, 1.0)):
         a = _clamp_channel(base_alpha * mult)
         gdraw.ellipse(
             (center_x - rad, center_y - int(rad * 0.72), center_x + rad, center_y + int(rad * 0.72)),
             fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], a),
         )
 
-    sec_x = center_x + 150
-    sec_y = center_y + (95 if (seed % 2 == 0) else -95)
-    sec_alpha = 38 if light_theme else 54
+    sec_x = center_x + 190
+    sec_y = center_y + (85 if (seed % 2 == 0) else -85)
+    sec_alpha = 34 if light_theme else 52
     for rad, mult in ((280, 0.35), (170, 0.75), (95, 1.0)):
         a = _clamp_channel(sec_alpha * mult)
         gdraw.ellipse(
@@ -493,55 +494,108 @@ def build_geometric_backdrop(
             fill=(dominant_rgb[0], dominant_rgb[1], dominant_rgb[2], a),
         )
 
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=56))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=60))
     backdrop = Image.alpha_composite(backdrop, glow)
 
+    # Fasce diagonali sfumate + linea sottile
     accent_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     adraw = ImageDraw.Draw(accent_layer)
-    stripe_alpha = 36 if light_theme else 48
-    offset_y = ((seed >> 8) % 100) - 50
+    offset_y = ((seed >> 8) % 90) - 45
+    stripe_alpha = 34 if light_theme else 48
     adraw.polygon(
         [
-            (320, height),
-            (520, height),
-            (width + 80, 195 + offset_y),
-            (width + 80, 250 + offset_y),
+            (220, height),
+            (470, height),
+            (width + 120, 160 + offset_y),
+            (width + 120, 240 + offset_y),
         ],
         fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], stripe_alpha),
     )
+    adraw.polygon(
+        [
+            (-80, 180 - offset_y),
+            (-80, 225 - offset_y),
+            (720, height + 60),
+            (590, height + 60),
+        ],
+        fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], max(14, stripe_alpha // 2)),
+    )
     adraw.line(
-        [(60, height - 34), (width - 60, 34)],
-        fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], 85 if light_theme else 105),
+        [(54, height - 30), (width - 54, 30)],
+        fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], 78 if light_theme else 108),
         width=2,
     )
-    return Image.alpha_composite(backdrop, accent_layer)
+    accent_layer = accent_layer.filter(ImageFilter.GaussianBlur(radius=3.0))
+    backdrop = Image.alpha_composite(backdrop, accent_layer)
+
+    # Texture puntinata discreta
+    dots = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ddraw = ImageDraw.Draw(dots)
+    dot_alpha = 14 if light_theme else 18
+    dot_color = (25, 28, 38, dot_alpha) if light_theme else (255, 255, 255, dot_alpha)
+    for y in range(28, height - 20, 36):
+        for x in range(28, width - 20, 36):
+            ddraw.ellipse((x - 1, y - 1, x + 1, y + 1), fill=dot_color)
+    return Image.alpha_composite(backdrop, dots)
 
 
-def _make_card(
+def _make_card_pro(
     src_img: Image.Image,
     size: tuple[int, int],
     radius: int,
-    blur_radius: float = 0.0,
-    dim_alpha: int = 0,
-    shadow_alpha: int = 130,
-) -> tuple[Image.Image, Image.Image]:
+    accent_rgb: tuple[int, int, int],
+    dominant_rgb: tuple[int, int, int],
+    light_theme: bool,
+    is_center: bool = False,
+) -> tuple[Image.Image, Image.Image, int]:
     w, h = size
-    card = ImageOps.fit(src_img.convert("RGB"), (w, h), method=Image.Resampling.LANCZOS).convert("RGBA")
-    if blur_radius > 0:
-        card = card.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+    card = ImageOps.fit(src_img.convert("RGB"), (w, h), method=Image.Resampling.LANCZOS)
 
-    if dim_alpha > 0:
-        veil = Image.new("RGBA", (w, h), (16, 14, 18, dim_alpha))
-        card = Image.alpha_composite(card, veil)
+    if not is_center:
+        card = ImageEnhance.Color(card).enhance(0.72)
+        card = card.filter(ImageFilter.GaussianBlur(radius=2.6))
+        card_rgba = card.convert("RGBA")
+        veil_color = (
+            _clamp_channel(dominant_rgb[0] * 0.22),
+            _clamp_channel(dominant_rgb[1] * 0.22),
+            _clamp_channel(dominant_rgb[2] * 0.25),
+            110 if not light_theme else 85,
+        )
+        card_rgba = Image.alpha_composite(card_rgba, Image.new("RGBA", (w, h), veil_color))
+    else:
+        card = ImageEnhance.Contrast(card).enhance(1.05)
+        card_rgba = card.convert("RGBA")
+
+    # Rim-light sottile lungo i bordi arrotondati
+    border = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bdraw = ImageDraw.Draw(border)
+    rim_rgb = (
+        _clamp_channel(accent_rgb[0] * 0.45 + 140),
+        _clamp_channel(accent_rgb[1] * 0.45 + 140),
+        _clamp_channel(accent_rgb[2] * 0.45 + 140),
+    )
+    bdraw.rounded_rectangle(
+        [(0, 0), (w - 1, h - 1)],
+        radius=radius,
+        outline=(rim_rgb[0], rim_rgb[1], rim_rgb[2], 165 if is_center else 72),
+        width=2 if is_center else 1,
+    )
 
     mask = _rounded_mask((w, h), radius=radius)
-    card.putalpha(mask)
+    card_rgba = Image.alpha_composite(card_rgba, border)
+    card_rgba.putalpha(mask)
 
-    shadow = Image.new("RGBA", (w + 44, h + 44), (0, 0, 0, 0))
+    # Ombra morbida sfalsata
+    pad = 52
+    shadow = Image.new("RGBA", (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(shadow)
-    sdraw.rounded_rectangle([(22, 26), (22 + w, 26 + h)], radius=radius, fill=(0, 0, 0, shadow_alpha))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=16))
-    return card, shadow
+    sdraw.rounded_rectangle(
+        [(pad, pad + 10), (pad + w, pad + h + 10)],
+        radius=radius,
+        fill=(0, 0, 0, 160 if is_center else 98),
+    )
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=22 if is_center else 14))
+    return card_rgba, shadow, pad
 
 
 def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
@@ -558,30 +612,41 @@ def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
 
         canvas = build_geometric_backdrop(width, height, dominant_rgb, accent_rgb, light_theme, seed)
 
-        side_w, side_h = 264, 384
+        # Card laterali leggermente arretrate e con rim-light
+        side_w, side_h = 256, 376
         side_y = (height - side_h) // 2
-        left_x = 84
-        right_x = width - 84 - side_w
+        left_x = 86
+        right_x = width - 86 - side_w
 
-        left_card, left_shadow = _make_card(src_img, (side_w, side_h), radius=20, blur_radius=2.2, dim_alpha=88, shadow_alpha=95)
-        right_card, right_shadow = _make_card(src_img, (side_w, side_h), radius=20, blur_radius=2.2, dim_alpha=88, shadow_alpha=95)
+        left_card, left_shadow, pad_s = _make_card_pro(
+            src_img, (side_w, side_h), radius=20, accent_rgb=accent_rgb,
+            dominant_rgb=dominant_rgb, light_theme=light_theme, is_center=False,
+        )
+        right_card, right_shadow, _ = _make_card_pro(
+            src_img, (side_w, side_h), radius=20, accent_rgb=accent_rgb,
+            dominant_rgb=dominant_rgb, light_theme=light_theme, is_center=False,
+        )
 
-        canvas.alpha_composite(left_shadow, dest=(left_x - 22, side_y - 22))
+        canvas.alpha_composite(left_shadow, dest=(left_x - pad_s, side_y - pad_s))
         canvas.alpha_composite(left_card, dest=(left_x, side_y))
 
-        canvas.alpha_composite(right_shadow, dest=(right_x - 22, side_y - 22))
+        canvas.alpha_composite(right_shadow, dest=(right_x - pad_s, side_y - pad_s))
         canvas.alpha_composite(right_card, dest=(right_x, side_y))
 
-        center_w, center_h = 376, 536
+        # Card centrale dominante in primo piano
+        center_w, center_h = 388, 544
         center_x = (width - center_w) // 2
         center_y = (height - center_h) // 2
 
-        center_card, center_shadow = _make_card(src_img, (center_w, center_h), radius=24, blur_radius=0.0, dim_alpha=0, shadow_alpha=155)
-        canvas.alpha_composite(center_shadow, dest=(center_x - 22, center_y - 22))
+        center_card, center_shadow, pad_c = _make_card_pro(
+            src_img, (center_w, center_h), radius=24, accent_rgb=accent_rgb,
+            dominant_rgb=dominant_rgb, light_theme=light_theme, is_center=True,
+        )
+        canvas.alpha_composite(center_shadow, dest=(center_x - pad_c, center_y - pad_c))
         canvas.alpha_composite(center_card, dest=(center_x, center_y))
 
         out = BytesIO()
-        canvas.convert("RGB").save(out, format="JPEG", quality=92, optimize=True)
+        canvas.convert("RGB").save(out, format="JPEG", quality=93, optimize=True, subsampling=0)
         return out.getvalue()
     except Exception as exc:
         print(f"Errore generazione banner: {exc}")
