@@ -392,7 +392,7 @@ def extract_palette(src_img: Image.Image) -> tuple[tuple[int, int, int], tuple[i
     palette_counts = quant.getcolors(maxcolors=128) or []
     palette_counts.sort(key=lambda item: item[0], reverse=True)
 
-    dominant_rgb = palette_counts[0][1] if palette_counts else (58, 42, 28)
+    dominant_rgb = palette_counts[0][1] if palette_counts else (42, 58, 86)
     accent_rgb = dominant_rgb
     best_score = -1.0
 
@@ -430,16 +430,20 @@ def build_triptych_backdrop(
     dominant_rgb: tuple[int, int, int],
     accent_rgb: tuple[int, int, int],
 ) -> Image.Image:
-    """Sfondo scuro caldo con gradiente verticale e glow morbido centrale (stile NUOVA VERS)."""
+    """Sfondo scuro caldo/blu con gradiente verticale e glow morbido centrale."""
+    warm_r = dominant_rgb[0] * 0.20 + accent_rgb[0] * 0.10 + 18
+    warm_g = dominant_rgb[1] * 0.22 + accent_rgb[1] * 0.12 + 24
+    blue_b = dominant_rgb[2] * 0.30 + accent_rgb[2] * 0.22 + 44
+
     top_rgb = (
-        _clamp_channel(dominant_rgb[0] * 0.24 + 28),
-        _clamp_channel(dominant_rgb[1] * 0.20 + 22),
-        _clamp_channel(dominant_rgb[2] * 0.16 + 18),
+        _clamp_channel(warm_r),
+        _clamp_channel(warm_g),
+        _clamp_channel(blue_b),
     )
     bot_rgb = (
-        _clamp_channel(dominant_rgb[0] * 0.08 + 12),
-        _clamp_channel(dominant_rgb[1] * 0.07 + 10),
-        _clamp_channel(dominant_rgb[2] * 0.06 + 9),
+        _clamp_channel(dominant_rgb[0] * 0.08 + 10),
+        _clamp_channel(dominant_rgb[1] * 0.10 + 13),
+        _clamp_channel(dominant_rgb[2] * 0.16 + 24),
     )
 
     canvas = Image.new("RGBA", (width, height), (0, 0, 0, 255))
@@ -455,10 +459,15 @@ def build_triptych_backdrop(
     gdraw = ImageDraw.Draw(glow)
     cx = width // 2
     cy = height // 2 - 12
+    glow_rgb = (
+        _clamp_channel(accent_rgb[0] * 0.65 + 32),
+        _clamp_channel(accent_rgb[1] * 0.72 + 54),
+        _clamp_channel(max(accent_rgb[2], dominant_rgb[2]) * 0.85 + 64),
+    )
     for rad, alpha in ((480, 32), (340, 56), (220, 78), (120, 92)):
         gdraw.ellipse(
             (cx - rad, cy - int(rad * 0.62), cx + rad, cy + int(rad * 0.62)),
-            fill=(accent_rgb[0], accent_rgb[1], accent_rgb[2], alpha),
+            fill=(glow_rgb[0], glow_rgb[1], glow_rgb[2], alpha),
         )
     glow = glow.filter(ImageFilter.GaussianBlur(radius=64))
     canvas = Image.alpha_composite(canvas, glow)
@@ -510,15 +519,14 @@ def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
         dominant_rgb, accent_rgb = extract_palette(src_img)
         canvas = build_triptych_backdrop(width, height, dominant_rgb, accent_rgb)
 
-        # Card laterali simmetriche, più piccole, sfocate e velate
         side_w, side_h = 260, 376
         side_y = (height - side_h) // 2
         left_x = 96
         right_x = width - 96 - side_w
         side_veil = (
-            _clamp_channel(dominant_rgb[0] * 0.35 + 24),
-            _clamp_channel(dominant_rgb[1] * 0.28 + 18),
-            _clamp_channel(dominant_rgb[2] * 0.22 + 14),
+            _clamp_channel(dominant_rgb[0] * 0.25 + 16),
+            _clamp_channel(dominant_rgb[1] * 0.28 + 22),
+            _clamp_channel(dominant_rgb[2] * 0.36 + 34),
             122,
         )
 
@@ -535,7 +543,6 @@ def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
         canvas.alpha_composite(right_shadow, dest=(right_x - 24, side_y - 24))
         canvas.alpha_composite(right_card, dest=(right_x, side_y))
 
-        # Card centrale in primo piano
         center_w, center_h = 376, 540
         center_x = (width - center_w) // 2
         center_y = (height - center_h) // 2
