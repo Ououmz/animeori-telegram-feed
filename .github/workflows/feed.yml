@@ -31,26 +31,46 @@ jobs:
           pip install pillow requests
 
       - name: Run Telegram feed script
+        id: run_bot
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
           EPISODES_FEED_URL: ${{ secrets.EPISODES_FEED_URL }}
           SITE_BASE_URL: ${{ vars.SITE_BASE_URL || 'https://animeori.edgeone.dev' }}
           MEDIA_BASE_URL: ${{ vars.MEDIA_BASE_URL || 'https://animeori.ai.studio' }}
           TELEGRAM_GROUP_URL: ${{ secrets.TELEGRAM_GROUP_URL }}
-          FANART_API_KEY: ${{ secrets.FANART_API_KEY }}
-        run: python feed_bot.py
+        run: |
+          set +e
+          python feed_bot.py
+          EXIT_CODE=$?
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          exit "$EXIT_CODE"
 
       - name: Commit updated state files
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add seen_episodes.json custom_logos.json logo_dm_state.json sent_messages.json
+
+          FILES_TO_ADD=()
+          for f in seen_episodes.json sent_messages.json; do
+            if [ -f "$f" ]; then
+              FILES_TO_ADD+=("$f")
+            fi
+          done
+
+          if [ "${#FILES_TO_ADD[@]}" -gt 0 ]; then
+            git add -- "${FILES_TO_ADD[@]}"
+          fi
+
           if ! git diff --staged --quiet; then
-            git commit -m "Update state, sent messages, and custom logos"
+            git commit -m "Update state and sent messages"
             git pull --rebase --autostash origin HEAD
             git push
           else
             echo "Nessuna modifica ai file di stato"
           fi
+
+      - name: Propagate bot failure
+        if: steps.run_bot.outputs.exit_code != '0'
+        run: exit "${{ steps.run_bot.outputs.exit_code }}"
