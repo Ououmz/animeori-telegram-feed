@@ -26,17 +26,33 @@ HEADERS = {
 }
 
 
+def _atomic_write_json(path: str, data: object) -> None:
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{path}.tmp.{os.getpid()}"
+    serialized = json.dumps(data, indent=2, ensure_ascii=False)
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(serialized)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, path)
+
+
 def load_seen() -> set[str]:
     if not os.path.exists(STATE_FILE):
         return set()
-    with open(STATE_FILE, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    return set(str(x).strip() for x in data if str(x).strip()) if isinstance(data, list) else set()
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return set(str(x).strip() for x in data if str(x).strip()) if isinstance(data, list) else set()
+    except Exception as exc:
+        print(f"[seen_episodes.json] Errore lettura: {exc}")
+        return set()
 
 
 def save_seen(seen: set[str]) -> None:
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(sorted(seen), f, indent=2, ensure_ascii=False)
+    _atomic_write_json(STATE_FILE, sorted(seen))
 
 
 def normalize_hash(raw_hash: str) -> str:
@@ -48,87 +64,6 @@ def normalize_hash(raw_hash: str) -> str:
     elif len(h) > 1 and not h[1:].startswith("/"):
         h = "#/" + h[1:]
     return h
-
-
-def get_episode_keys(ep: dict) -> list[str]:
-    keys: list[str] = []
-    raw_id = str(ep.get("id") or "").strip()
-    raw_hash = normalize_hash(str(ep.get("hash") or "")).lower()
-    title = re.sub(r"\s+", " ", str(ep.get("title") or "").strip().lower())
-    episode = re.sub(r"\s+", " ", str(ep.get("episode") or "").strip().lower())
-
-    if raw_id:
-        keys.append(raw_id)
-    if raw_hash:
-        keys.append(raw_hash)
-    if title or episode:
-        keys.append(f"ep::{title}::{episode}")
-
-    seen_local: set[str] = set()
-    ordered: list[str] = []
-    for k in keys:
-        if k and k not in seen_local:
-            seen_local.add(k)
-            ordered.append(k)
-    return ordered
-
-
-def get_primary_ep_id(ep: dict) -> str:
-    keys = get_episode_keys(ep)
-    return keys[0] if keys else ""
-
-
-def load_sent_messages() -> dict[str, dict]:
-    if not os.path.exists(SENT_MESSAGES_FILE):
-        return {}
-    try:
-        with open(SENT_MESSAGES_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            result: dict[str, dict] = {}
-            for ep_id, info in data.items():
-                if isinstance(info, dict) and info.get("message_id") is not None:
-                    result[str(ep_id)] = {
-                        "message_id": int(info["message_id"]),
-                        "photo_url": str(info.get("photo_url") or "").strip(),
-                        "title": str(info.get("title") or "").strip(),
-                        "episode": str(info.get("episode") or "").strip(),
-                        "hash": str(info.get("hash") or "").strip(),
-                        "has_banner": bool(info.get("has_banner", False)),
-                    }
-            return result
-    except Exception as exc:
-        print(f"[sent_messages.json] Errore lettura: {exc}")
-    return {}
-
-
-def save_sent_messages(sent_messages: dict[str, dict]) -> None:
-    ordered = {k: sent_messages[k] for k in sorted(sent_messages.keys())}
-    with open(SENT_MESSAGES_FILE, "w", encoding="utf-8") as f:
-        json.dump(ordered, f, indent=2, ensure_ascii=False)
-
-
-def order_episodes_chronologically(episodes: list) -> list[dict]:
-    valid = [ep for ep in episodes if isinstance(ep, dict)]
-    return list(reversed(valid))
-
-
-def build_episode_url(ep: dict) -> str:
-    ep_hash = normalize_hash(str(ep.get("hash") or ""))
-    if ep_hash:
-        return f"{SITE_BASE_URL}/{ep_hash}"
-    return f"{SITE_BASE_URL}/"
-
-
-def build_image_url(ep: dict) -> str:
-    img = str(ep.get("image") or "").strip()
-    if not img:
-        return ""
-    if img.startswith("http://") or img.startswith("https://"):
-        return img
-    if img.startswith("/"):
-        return f"{MEDIA_BASE_URL}{img}"
-    return f"{MEDIA_BASE_URL}/{img}"
 
 
 def is_dub_ita(title: str) -> bool:
@@ -203,18 +138,129 @@ def _episode_bounds(ep: dict) -> tuple[int | None, int | None]:
     return start_num, start_num
 
 
+def get_episode_keys(ep: dict) -> list[str]:
+    keys: list[str] = []
+    raw_id = str(ep.get("id") or "").strip()
+    raw_hash = normalize_hash(str(ep.get("hash") or "")).lower()
+    raw_title = str(ep.get("title") or "").strip()
+    title = re.sub(r"\s+", " ", raw_title.lower())
+    canon_title = re.sub(r"\s+", " ", clean_title_for_key(raw_title).lower())
+    episode = re.sub(r"\s+", " ", str(ep.get("episode") or "").strip().lower())
+    ep_label, _, _ = parse_episode_range(ep)
+    dub_tag = "ita" if is_dub_ita(raw_title) else "sub"
+
+    if raw_id:
+        keys.append(raw_id)
+    if raw_hash:
+        keys.append(raw_hash)
+    if title or episode:
+        keys.append(f"ep::{title}::{episode}")
+    if canon_title or ep_label:
+        keys.append(f"canon::{canon_title}::{ep_label.lower()}::{dub_tag}")
+
+    seen_local: set[str] = set()
+    ordered: list[str] = []
+    for k in keys:
+        if k and k not in seen_local:
+            seen_local.add(k)
+            ordered.append(k)
+    return ordered
+
+
+def get_primary_ep_id(ep: dict) -> str:
+    keys = get_episode_keys(ep)
+    return keys[0] if keys else ""
+
+
 def expand_range_episode_keys(ep: dict) -> list[str]:
     keys = get_episode_keys(ep)
-    raw_title = re.sub(r"\s+", " ", str(ep.get("title") or "").strip().lower())
+    raw_title = str(ep.get("title") or "").strip()
+    title = re.sub(r"\s+", " ", raw_title.lower())
+    canon_title = re.sub(r"\s+", " ", clean_title_for_key(raw_title).lower())
+    dub_tag = "ita" if is_dub_ita(raw_title) else "sub"
     start_num, end_num = _episode_bounds(ep)
 
-    if raw_title and start_num is not None and end_num is not None and end_num >= start_num:
+    if start_num is not None and end_num is not None and end_num >= start_num:
         if (end_num - start_num) <= 500:
             for n in range(start_num, end_num + 1):
-                single_key = f"ep::{raw_title}::{n}"
-                if single_key not in keys:
-                    keys.append(single_key)
+                for base in (title, canon_title):
+                    if not base:
+                        continue
+                    for k in (f"ep::{base}::{n}", f"canon::{base}::{n}::{dub_tag}"):
+                        if k not in keys:
+                            keys.append(k)
     return keys
+
+
+def load_sent_messages() -> dict[str, dict]:
+    if not os.path.exists(SENT_MESSAGES_FILE):
+        return {}
+    try:
+        with open(SENT_MESSAGES_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            result: dict[str, dict] = {}
+            for ep_id, info in data.items():
+                if isinstance(info, dict) and info.get("message_id") is not None:
+                    result[str(ep_id)] = {
+                        "message_id": int(info["message_id"]),
+                        "photo_url": str(info.get("photo_url") or "").strip(),
+                        "title": str(info.get("title") or "").strip(),
+                        "episode": str(info.get("episode") or "").strip(),
+                        "hash": str(info.get("hash") or "").strip(),
+                        "has_banner": bool(info.get("has_banner", False)),
+                    }
+            return result
+    except Exception as exc:
+        print(f"[sent_messages.json] Errore lettura: {exc}")
+    return {}
+
+
+def save_sent_messages(sent_messages: dict[str, dict]) -> None:
+    ordered = {k: sent_messages[k] for k in sorted(sent_messages.keys())}
+    _atomic_write_json(SENT_MESSAGES_FILE, ordered)
+
+
+def collect_sent_message_keys(sent_messages: dict[str, dict]) -> set[str]:
+    known: set[str] = set()
+    for ep_id, info in sent_messages.items():
+        ep_key = str(ep_id or "").strip().lower()
+        if ep_key:
+            known.add(ep_key)
+        raw_hash = normalize_hash(str(info.get("hash") or "")).lower()
+        if raw_hash:
+            known.add(raw_hash)
+        synthetic_ep = {
+            "title": info.get("title") or "",
+            "episode": info.get("episode") or "",
+            "hash": info.get("hash") or "",
+        }
+        for k in get_episode_keys(synthetic_ep):
+            known.add(k)
+    return known
+
+
+def order_episodes_chronologically(episodes: list) -> list[dict]:
+    valid = [ep for ep in episodes if isinstance(ep, dict)]
+    return list(reversed(valid))
+
+
+def build_episode_url(ep: dict) -> str:
+    ep_hash = normalize_hash(str(ep.get("hash") or ""))
+    if ep_hash:
+        return f"{SITE_BASE_URL}/{ep_hash}"
+    return f"{SITE_BASE_URL}/"
+
+
+def build_image_url(ep: dict) -> str:
+    img = str(ep.get("image") or "").strip()
+    if not img:
+        return ""
+    if img.startswith("http://") or img.startswith("https://"):
+        return img
+    if img.startswith("/"):
+        return f"{MEDIA_BASE_URL}{img}"
+    return f"{MEDIA_BASE_URL}/{img}"
 
 
 def coalesce_episodes_for_run(episodes: list[dict]) -> list[tuple[dict, list[dict]]]:
@@ -722,6 +768,7 @@ def refresh_existing_messages(
 def main() -> None:
     sent_messages = load_sent_messages()
     sent_messages_dirty = [False]
+    sent_known_keys = collect_sent_message_keys(sent_messages)
 
     res = requests.get(FEED_URL, headers=HEADERS, timeout=30)
     res.raise_for_status()
@@ -744,7 +791,7 @@ def main() -> None:
         expanded_keys = expand_range_episode_keys(ep)
         if not ep_keys:
             continue
-        if any(k in seen or k in run_seen_keys for k in ep_keys):
+        if any(k in seen or k in run_seen_keys or k in sent_known_keys for k in ep_keys):
             continue
 
         start_num, end_num = _episode_bounds(ep)
@@ -767,43 +814,53 @@ def main() -> None:
     batches = coalesce_episodes_for_run(unseen_episodes)
     new_sent = 0
 
-    for merged_ep, members in batches:
-        ep_id = get_primary_ep_id(merged_ep)
-        if not ep_id:
-            continue
+    try:
+        for merged_ep, members in batches:
+            ep_id = get_primary_ep_id(merged_ep)
+            if not ep_id:
+                continue
 
-        ok, mid, has_banner = send_telegram_item(merged_ep)
-        if ok:
-            for member in members:
-                for k in expand_range_episode_keys(member):
+            ep_keys = get_episode_keys(merged_ep)
+            if any(k in seen or k in sent_known_keys for k in ep_keys):
+                continue
+
+            ok, mid, has_banner = send_telegram_item(merged_ep)
+            if ok:
+                for member in members:
+                    for k in expand_range_episode_keys(member):
+                        seen.add(k)
+                        sent_known_keys.add(k)
+                for k in expand_range_episode_keys(merged_ep):
                     seen.add(k)
-            for k in expand_range_episode_keys(merged_ep):
-                seen.add(k)
-            new_sent += 1
+                    sent_known_keys.add(k)
+                new_sent += 1
+                save_seen(seen)
+
+                if mid is not None:
+                    sent_messages[ep_id] = {
+                        "message_id": mid,
+                        "photo_url": build_image_url(merged_ep),
+                        "title": str(merged_ep.get("title") or "").strip(),
+                        "episode": str(merged_ep.get("episode") or "").strip(),
+                        "hash": str(merged_ep.get("hash") or "").strip(),
+                        "has_banner": has_banner,
+                    }
+                    sent_messages_dirty[0] = True
+                    save_sent_messages(sent_messages)
+                time.sleep(1.5)
+
+        refresh_existing_messages(
+            [ep for ep in episodes if isinstance(ep, dict)],
+            sent_messages,
+            sent_messages_dirty,
+        )
+    finally:
+        if sent_messages_dirty[0]:
+            save_sent_messages(sent_messages)
+        if new_sent > 0:
             save_seen(seen)
-            if mid is not None:
-                sent_messages[ep_id] = {
-                    "message_id": mid,
-                    "photo_url": build_image_url(merged_ep),
-                    "title": str(merged_ep.get("title") or "").strip(),
-                    "episode": str(merged_ep.get("episode") or "").strip(),
-                    "hash": str(merged_ep.get("hash") or "").strip(),
-                    "has_banner": has_banner,
-                }
-                sent_messages_dirty[0] = True
-                save_sent_messages(sent_messages)
-            time.sleep(1.5)
 
-    refresh_existing_messages(
-        [ep for ep in episodes if isinstance(ep, dict)],
-        sent_messages,
-        sent_messages_dirty,
-    )
-
-    if sent_messages_dirty[0]:
-        save_sent_messages(sent_messages)
     if new_sent > 0:
-        save_seen(seen)
         print(f"Pubblicati {new_sent} nuovi invii.")
     else:
         print("Nessun nuovo episodio da pubblicare.")
