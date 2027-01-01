@@ -377,11 +377,6 @@ def build_reply_markup(ep: dict) -> dict:
     return {"inline_keyboard": rows}
 
 
-def _seed_from_title(title: str) -> int:
-    digest = hashlib.md5(title.strip().lower().encode("utf-8")).hexdigest()
-    return int(digest[:8], 16)
-
-
 def _clamp_channel(val: float) -> int:
     return max(0, min(255, int(round(val))))
 
@@ -392,7 +387,7 @@ def extract_palette(src_img: Image.Image) -> tuple[tuple[int, int, int], tuple[i
     palette_counts = quant.getcolors(maxcolors=128) or []
     palette_counts.sort(key=lambda item: item[0], reverse=True)
 
-    dominant_rgb = palette_counts[0][1] if palette_counts else (42, 58, 86)
+    dominant_rgb = palette_counts[0][1] if palette_counts else (25, 25, 77)
     accent_rgb = dominant_rgb
     best_score = -1.0
 
@@ -424,47 +419,46 @@ def _rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
     return mask
 
 
+def _lerp_rgb(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    return (
+        _clamp_channel(c1[0] * (1.0 - t) + c2[0] * t),
+        _clamp_channel(c1[1] * (1.0 - t) + c2[1] * t),
+        _clamp_channel(c1[2] * (1.0 - t) + c2[2] * t),
+    )
+
+
 def build_triptych_backdrop(
     width: int,
     height: int,
     dominant_rgb: tuple[int, int, int],
     accent_rgb: tuple[int, int, int],
 ) -> Image.Image:
-    """Sfondo scuro caldo/blu con gradiente verticale e glow morbido centrale."""
-    warm_r = dominant_rgb[0] * 0.20 + accent_rgb[0] * 0.10 + 18
-    warm_g = dominant_rgb[1] * 0.22 + accent_rgb[1] * 0.12 + 24
-    blue_b = dominant_rgb[2] * 0.30 + accent_rgb[2] * 0.22 + 44
-
-    top_rgb = (
-        _clamp_channel(warm_r),
-        _clamp_channel(warm_g),
-        _clamp_channel(blue_b),
-    )
-    bot_rgb = (
-        _clamp_channel(dominant_rgb[0] * 0.08 + 10),
-        _clamp_channel(dominant_rgb[1] * 0.10 + 13),
-        _clamp_channel(dominant_rgb[2] * 0.16 + 24),
-    )
+    """Sfondo con gradiente verticale #19194D -> #161239 -> #0B0816, glow centrale e vignettatura."""
+    stop_top = (25, 25, 77)     # #19194D
+    stop_mid = (22, 18, 57)     # #161239
+    stop_bot = (11, 8, 22)      # #0B0816
 
     canvas = Image.new("RGBA", (width, height), (0, 0, 0, 255))
     draw = ImageDraw.Draw(canvas)
+    denom = float(max(1, height - 1))
     for y in range(height):
-        t = y / float(max(1, height - 1))
-        r = _clamp_channel(top_rgb[0] * (1.0 - t) + bot_rgb[0] * t)
-        g = _clamp_channel(top_rgb[1] * (1.0 - t) + bot_rgb[1] * t)
-        b = _clamp_channel(top_rgb[2] * (1.0 - t) + bot_rgb[2] * t)
-        draw.line([(0, y), (width, y)], fill=(r, g, b, 255))
+        pos = y / denom
+        if pos <= 0.5:
+            rgb = _lerp_rgb(stop_top, stop_mid, pos / 0.5)
+        else:
+            rgb = _lerp_rgb(stop_mid, stop_bot, (pos - 0.5) / 0.5)
+        draw.line([(0, y), (width, y)], fill=(rgb[0], rgb[1], rgb[2], 255))
 
     glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(glow)
     cx = width // 2
     cy = height // 2 - 12
     glow_rgb = (
-        _clamp_channel(accent_rgb[0] * 0.65 + 32),
-        _clamp_channel(accent_rgb[1] * 0.72 + 54),
-        _clamp_channel(max(accent_rgb[2], dominant_rgb[2]) * 0.85 + 64),
+        _clamp_channel(accent_rgb[0] * 0.55 + 36),
+        _clamp_channel(accent_rgb[1] * 0.50 + 38),
+        _clamp_channel(max(accent_rgb[2], dominant_rgb[2]) * 0.72 + 78),
     )
-    for rad, alpha in ((480, 32), (340, 56), (220, 78), (120, 92)):
+    for rad, alpha in ((480, 28), (340, 48), (220, 68), (120, 82)):
         gdraw.ellipse(
             (cx - rad, cy - int(rad * 0.62), cx + rad, cy + int(rad * 0.62)),
             fill=(glow_rgb[0], glow_rgb[1], glow_rgb[2], alpha),
@@ -523,12 +517,7 @@ def build_banner_image(ep: dict, photo_url: str, title: str) -> bytes | None:
         side_y = (height - side_h) // 2
         left_x = 96
         right_x = width - 96 - side_w
-        side_veil = (
-            _clamp_channel(dominant_rgb[0] * 0.25 + 16),
-            _clamp_channel(dominant_rgb[1] * 0.28 + 22),
-            _clamp_channel(dominant_rgb[2] * 0.36 + 34),
-            122,
-        )
+        side_veil = (22, 18, 57, 122)
 
         left_card, left_shadow = _make_card(
             src_img, (side_w, side_h), radius=18, blur_radius=3.2, veil_rgba=side_veil, shadow_alpha=85
